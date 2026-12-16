@@ -717,7 +717,7 @@ static void build_cal_step(const dt_model_t *m) {
     dt_rect(35, y + 31, 2, 2, T->bg);
     const char *msg = NULL;
     int warn = m->cal_warn;
-    if(warn==5){dt_text(60,y+10,&dt_font_bodyb,T->warn,DT_LEFT,"Invalid SOLT data");msg="Retry or redo OPEN. No calibration has been saved.";}
+    if(warn==5){dt_text(60,y+10,&dt_font_body,T->warn,DT_LEFT,"Invalid SOLT data");msg="Retry or redo OPEN. No calibration has been saved.";}
     else if (warn == 4) {
       bool alike = m->cal_step == 2;                 // found at the LOAD step: which of the two was wrong is not known
       dt_text(60, y + 12, &dt_font_big, T->warn, DT_LEFT, alike ? "OPEN and LOAD match" : "OPEN read like a LOAD");
@@ -1024,7 +1024,7 @@ static void tx_draw_curve(const dt_model_t *m,const float *a,float lo,float hi,d
 static void tx_fmt(char *b,float v,unsigned decimals){if(!tx_finite(v))strcpy(b,"--");else if(fabsf(v)>4e7f)strcpy(b,"OVR");else dt_fmt_fixed(b,v,decimals);}
 static void build_tx(const dt_model_t *m){
   char b[48],v[24],*p;
-  dt_text(12,28,&dt_font_bodyb,T->accent_text,DT_LEFT,m->tx_label);
+  dt_text(12,28,&dt_font_body,T->accent_text,DT_LEFT,m->tx_label);
   dt_text(DT_W-12,29,&dt_font_small,T->warn,DT_RIGHT,m->tx_status);
   if(m->chart_n<2)dt_text(12,62,&dt_font_body,T->para,DT_LEFT,"Sweeping...");
   else {
