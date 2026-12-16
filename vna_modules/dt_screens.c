@@ -1051,7 +1051,7 @@ static void build_tx(const dt_model_t *m){
   chart_frame(m);
   float lo=0,hi=0;bool have=false;
   for(int j=0;j<((m->tx_overlay||m->tx_reference)?2:1);j++)for(int i=0;i<m->chart_n;i++){float v=j?m->cb[i]:m->ca[i];if(!tx_finite(v))continue;if(!have||v<lo)lo=v;if(!have||v>hi)hi=v;have=true;}
-  if(!have){lo=-1;hi=1;}else tx_plot_limits(&lo,&hi,m->tx_format);
+  if(!have){lo=-1;hi=1;}else if(m->tx_format==TX_DB){lo=10*floorf(lo/10);hi=10*ceilf(hi/10);if(hi-lo<10)lo=hi-10;}else if(m->tx_format==TX_PHASE){lo=-180;hi=180;}else tx_plot_limits(&lo,&hi,m->tx_format);
   for(int i=1;i<4;i++)dt_hline(DT_CHART_PX,DT_CHART_PY+i*DT_CHART_PH/4,DT_CHART_PW,1,T->rule);
   tx_fmt(v,hi,2);dt_text(DT_CHART_PX+5,DT_CHART_PY+3,&dt_font_small,T->muted,DT_LEFT,dt_strdup(v));
   tx_fmt(v,lo,2);dt_text(DT_CHART_PX+5,DT_CHART_PY+DT_CHART_PH-16,&dt_font_small,T->muted,DT_LEFT,dt_strdup(v));
@@ -1063,7 +1063,7 @@ static void build_tx(const dt_model_t *m){
   if(m->tx_overlay)dt_text(DT_W-18,DT_CHART_PY+3,&dt_font_small,T->text,DT_RIGHT,"S11 / S21");
   if(m->tx_reference)dt_text(DT_W-18,DT_CHART_PY+3,&dt_font_small,T->good,DT_RIGHT,"REFERENCE");
   if(m->tx_norm)dt_text(DT_W-18,DT_CHART_PY+20,&dt_font_small,T->muted,DT_RIGHT,"REF NORM");
-  dt_fmt_uint(v,m->tx_points);dt_text(DT_W-18,90,&dt_font_small,T->muted,DT_RIGHT,dt_strdup(v));
+  cat(dt_fmt_uint(v,m->tx_points)," pts");dt_text(DT_W-18,90,&dt_font_small,T->muted,DT_RIGHT,dt_strdup(v));
   if(m->tx_hold)dt_text(DT_W-18,110,&dt_font_small,T->warn,DT_RIGHT,"HOLD");
   p=cat(b,"BW ");tx_fmt(v,m->tx_bw/1000,1);p=cat(p,v);p=cat(p," kHz  Q ");tx_fmt(v,m->tx_q,1);cat(p,v);
   dt_text(12,412,&dt_font_small,T->para,DT_LEFT,dt_strdup(b));

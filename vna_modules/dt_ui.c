@@ -254,7 +254,9 @@ static bool dt_tx_has_ref(void){return U.tx_ref_n==sweep_points&&U.tx_ref_n>=2;}
 static void dt_tx_restart(void){U.tx_hold=0;dt_h4_tx_invalidate();dt_h4_tx_run(true);}
 static void dt_tx_reset(void){dt_tx_clear_ref();dt_tx_restart();}
 static void dt_tx_range(freq_t lo,freq_t hi,unsigned n){
+  float delay=electrical_delayS21;
   int slot=dt_cal_slot_for(lo,hi);if(slot>=0)load_properties(slot);else cal_status&=~CALSTAT_APPLY;
+  electrical_delayS21=delay;
   set_sweep_points(n);set_sweep_frequency(ST_START,lo);set_sweep_frequency(ST_STOP,hi);
   U.tx_lo=lo;U.tx_hi=hi;U.tx_points=n;U.tx_mk[0]=0;U.tx_mk[1]=n-1;U.tx_raw=0;
   dt_h4_tx_average(U.tx_avg?U.tx_avg:1);dt_tx_reset();
@@ -843,7 +845,7 @@ static void dt_build_model(void) {
     M.tx_label=labels[U.tx_format];M.tx_format=U.tx_format;M.tx_active=U.tx_marker;
     bool calibrated=(cal_status&(CALSTAT_H4_SOLT|CALSTAT_APPLY|15))==(CALSTAT_H4_SOLT|CALSTAT_APPLY|15)&&frequency0>=cal_frequency0&&frequency1<=cal_frequency1;
     M.tx_status=U.tx_raw?"RAW":calibrated?((cal_status&CALSTAT_ENHANCED_RESPONSE)?"SOLT ER":"SOLT"):(cal_status&CALSTAT_APPLY)?((cal_status&CALSTAT_H4_SOLT)?"SOLT PARTIAL":"SOL / LEGACY"):"RAW / NO CAL";
-    M.tx_overlay=U.tx_overlay&&U.tx_format==TX_DB&&!U.tx_full_norm;M.tx_norm=U.tx_norm||U.tx_full_norm;
+    M.tx_overlay=U.tx_overlay&&U.tx_format==TX_DB&&!U.tx_full_norm;M.tx_norm=U.tx_norm||(U.tx_full_norm&&U.tx_format==TX_DB);
     M.tx_reference=dt_tx_has_ref()&&U.tx_ref_mode&&U.tx_format==TX_DB&&!M.tx_overlay&&!U.tx_full_norm;
     M.tx_hold=U.tx_hold;M.tx_points=sweep_points;
     if(U.tx_lo!=frequency0||U.tx_hi!=frequency1){U.tx_lo=frequency0;U.tx_hi=frequency1;dt_tx_clear_ref();U.tx_ref=0;U.tx_mk[0]=0;U.tx_mk[1]=sweep_points-1;M.tx_norm=0;}
@@ -853,7 +855,7 @@ static void dt_build_model(void) {
       float df=(float)(frequency1-frequency0)/(n-1),ref=U.tx_norm?U.tx_ref:0,gain=powf(10,-ref/20);
       const float (*z)[2]=measured[1];
       tx_result_t result=tx_analyze(z,n,U.tx_peak_marker?U.tx_mk[U.tx_marker]:-1,U.tx_drop?U.tx_drop:3);
-      if(result.valid){M.tx_reject=result.peak-result.minimum;if(result.edges==3){M.tx_bw=(result.right-result.left)*df;M.tx_q=(frequency0+(result.right+result.left)*.5f*df)/M.tx_bw;M.tx_ripple=result.ripple;}}
+      if(result.valid){M.tx_reject=result.peak-result.minimum;if(result.edges==3){M.tx_bw=(result.right-result.left)*df;M.tx_q=U.tx_drop==3?(frequency0+(result.right+result.left)*.5f*df)/M.tx_bw:NAN;M.tx_ripple=result.ripple;}}
       float phase=tx_phase(z[0]);int prev=0;
       for(int i=0;i<nn;i++){
         int k=i*(n-1)/(nn-1);float v;
@@ -880,7 +882,7 @@ static void dt_build_model(void) {
     M.items[0]=(dt_item_t){.label="S11 overlay",.value=U.tx_overlay?"ON":"OFF"};
     M.items[1]=(dt_item_t){.label="Reference at marker",.value=U.tx_norm?"ON":"OFF"};
     M.items[2]=(dt_item_t){.label="Delay aperture",.value=ap};M.items[3]=(dt_item_t){.label="Bandwidth drop",.value=drop};
-    M.items[4]=(dt_item_t){.label="Electrical delay +",.value=delay};M.items[5]=(dt_item_t){.label="Electrical delay -",.value=delay};
+    M.items[4]=(dt_item_t){.label="Delay preset",.value=delay};M.items[5]=(dt_item_t){.label="Delay -1 ns",.value=delay};
     M.items[6]=(dt_item_t){.label="Forward response",.value=(cal_status&CALSTAT_ENHANCED_RESPONSE)?"ENHANCED":"NORMAL"};
     M.items[7]=(dt_item_t){.label="Band",.value=dt_band>=0?dt_bands[dt_band].name:"--"};
     dt_fmt_fixed(dt_multi_txt[0],frequency0/1e6f,3);dt_fmt_fixed(dt_multi_txt[1],frequency1/1e6f,3);dt_fmt_uint(dt_multi_txt[2],sweep_points);
@@ -900,10 +902,11 @@ static void dt_build_model(void) {
   }
   case V_TX_SLOT:
     M.screen=DT_SCR_LIST;M.title="S21 CALIBRATION";M.n_items=SAVEAREA_MAX+2;
-    for(int j=0;j<SAVEAREA_MAX;j++){dt_fmt_uint(dt_multi_txt[j],j+1);M.items[j].label=dt_multi_txt[j];const properties_t *q=get_properties(j);M.items[j].value=q?((q->_cal_status&CALSTAT_H4_SOLT)?"SOLT":"SOL"):"EMPTY";}
+    static const char *const slot_names[]={"Slot 1","Slot 2","Slot 3","Slot 4","Slot 5","Slot 6","Slot 7"};
+    for(int j=0;j<SAVEAREA_MAX;j++){M.items[j].label=slot_names[j];const properties_t *q=get_properties(j);M.items[j].value="EMPTY";if(q){char *b=dt_fmt_fixed(dt_multi_txt[j],q->_cal_frequency0/1e6f,1);b=dt_cat(b,"-");b=dt_fmt_fixed(b,q->_cal_frequency1/1e6f,1);dt_cat(b,(q->_cal_status&CALSTAT_H4_SOLT)?" T":" S");M.items[j].value=dt_multi_txt[j];}}
     M.items[SAVEAREA_MAX].label="Raw / calibrated";M.items[SAVEAREA_MAX].value=U.tx_raw?"RAW":"CAL";
     M.items[SAVEAREA_MAX+1].label="Preset calibration";
-    M.note="Select slot to replace with current sweep SOLT.";
+    M.note="MHz: T=SOLT, S=SOL. Select slot to replace.";
     dt_set_keys("BACK","UP","DOWN","SELECT");break;
   case V_TX_ANALYSIS: {
     static const char *const labels[]={"Peak dB","Center MHz","Bandwidth kHz","Q (3 dB)","Loss dB","Delay ns","Ripple dB","Rejection dB"};
@@ -2027,7 +2030,7 @@ static void dt_select(void) {
   case V_CAL_STEP:  if (!U.cal_busy) dt_cal_measure(); break;
   case V_CAL_DONE:
 #ifdef DT_H4_SOLT
-    if(U.tx_return){U.tx_return=0;if(U.tx_custom){U.tx_custom=0;dt_tx_range(U.tx_lo,U.tx_hi,U.tx_points);dt_go(V_TX,0);}else dt_tx_open();break;}
+    if(U.tx_return){U.tx_return=0;U.tx_custom=0;dt_tx_range(U.tx_lo,U.tx_hi,U.tx_points);dt_go(V_TX,0);break;}
 #endif
     dt_open_check(); break;
   case V_SETTINGS:
@@ -2074,10 +2077,10 @@ static void dt_select(void) {
   case V_TX_OPTIONS:
     switch(U.sel){
       case 0:U.tx_overlay^=1;break;
-      case 1:if(U.tx_norm)U.tx_norm=0;else if(dt_h4_tx_ready()&&U.tx_mk[U.tx_marker]<sweep_points){float v=tx_db(measured[1][U.tx_mk[U.tx_marker]]);if(tx_finite(v)){U.tx_ref=v;U.tx_norm=1;}}break;
+      case 1:U.tx_full_norm=0;if(U.tx_norm)U.tx_norm=0;else if(dt_h4_tx_ready()&&U.tx_mk[U.tx_marker]<sweep_points){float v=tx_db(measured[1][U.tx_mk[U.tx_marker]]);if(tx_finite(v)){U.tx_ref=v;U.tx_norm=1;}}break;
       case 2:U.tx_aperture=(U.tx_aperture+1)%4;break;
       case 3:U.tx_drop=U.tx_drop==3?6:U.tx_drop==6?10:3;break;
-      case 4:electrical_delayS21+=1e-9f;dt_tx_reset();break;
+      case 4:{int ns=(int)roundf(electrical_delayS21*1e9f);ns=ns==0?1:ns==1?10:ns==10?100:ns==100?-1:ns==-1?-10:ns==-10?-100:0;electrical_delayS21=ns*1e-9f;dt_tx_reset();break;}
       case 5:electrical_delayS21-=1e-9f;dt_tx_reset();break;
       case 6:cal_status^=CALSTAT_ENHANCED_RESPONSE;dt_tx_reset();break;
       case 7:{int b=dt_band_step_target(1);if(b<0)b=0;dt_select_band(b);dt_tx_range(frequency0,frequency1,U.tx_points);break;}

@@ -55,6 +55,7 @@ enum { TRC_LOGMAG = 0, TRC_SMITH = 3, TRC_SWR = 6, TRC_R = 9, TRC_X = 10 };
 static float electrical_delayS21;
 static bool sim_fresh,sim_bad_thru,sim_run=true;
 static unsigned sim_avg=1;
+static double sim_s21_gain=1;
 static void dt_h4_tx_average(unsigned n){sim_avg=n;}
 static void dt_h4_tx_run(bool run){sim_run=run;}
 static bool dt_h4_tx_ready(void){return sim_fresh;}
@@ -313,7 +314,7 @@ static void sim_sweep(void) {
     if (glitch && sweep_points > 50 && (i == 23 || i == 117)) g = -g;   // one-point spikes, as at a generator mode change
     measured[0][i][0] = creal(g); measured[0][i][1] = cimag(g);
 #ifdef DT_H4_SOLT
-    double x=(i-(sweep_points-1)*0.5)/((sweep_points-1)*0.2), a=pow(10,-3*x*x/20);
+    double x=(i-(sweep_points-1)*0.5)/((sweep_points-1)*0.2), a=sim_s21_gain*pow(10,-3*x*x/20);
     double phase=-2*M_PI*f*(20e-9-electrical_delayS21);
     measured[1][i][0]=a*cos(phase);measured[1][i][1]=a*sin(phase);
 #endif
@@ -789,11 +790,13 @@ int main(int argc, char **argv) {
   U.sel=1;push();strcpy(U.kp,"2");keyl("MHz");expect("span applied",frequency0==14000000&&frequency1==16000000);
   U.sel=2;push();expect("averaging forwarded",sim_avg==2);
   U.sel=5;push();expect("reference stored",dt_tx_has_ref());U.sel=7;push();expect("pointwise normalized",U.tx_full_norm);
-  keyl("BACK");keyl("BACK");dt_build_model();expect("normalized curve flat",fabs(M.ca[0])<.02&&fabs(M.ca[50])<.02);
+  keyl("BACK");keyl("BACK");dt_build_model();expect("normalized curve flat",fabs(M.ca[0])<.02&&fabs(M.ca[50])<.02);shot("s21_normalized");
+  sim_s21_gain=.5;loop_once();dt_build_model();expect("full reference removes shape and retains DUT loss",fabs(M.ca[0]+6.0206)<.02&&fabs(M.ca[50]+6.0206)<.02&&!dt_gfx_overflow());shot("s21_normalized_dut");sim_s21_gain=1;loop_once();
   keyl("SET");U.sel=11;push();U.sel=7;push();U.sel=6;push();U.sel=6;push();U.sel=8;push();expect("peak search",abs((int)U.tx_mk[U.tx_marker]-50)<=1);
   U.sel=9;push();expect("minimum search",U.tx_mk[U.tx_marker]==0||U.tx_mk[U.tx_marker]==100);
   U.sel=11;push();expect_view(V_TX_ANALYSIS,-1);shot("s21_analysis");keyl("BACK");
   U.sel=3;push();expect("hold stops sweep",!sim_run&&U.tx_hold==2);keyl("SET");U.sel=11;push();U.sel=4;push();expect("single sweep holds after completion",!sim_run&&U.tx_hold==2);
+  {float held=measured[1][50][0];sim_s21_gain=.5;loop_once();expect("held samples not replaced",measured[1][50][0]==held);sim_s21_gain=1;}
   keyl("SET");U.sel=11;push();U.sel=3;push();expect("run resumes",sim_run&&!U.tx_hold);
   keyl("CAL");expect_view(V_TX_SLOT,-1);shot("s21_slots");U.sel=SAVEAREA_MAX;push();expect("raw mode",U.tx_raw&&!(cal_status&CALSTAT_APPLY));keyl("CAL");U.sel=SAVEAREA_MAX;push();expect("calibrated mode restored",!U.tx_raw&&(cal_status&CALSTAT_APPLY));
   keyl("CAL");U.sel=6;push();expect_view(V_CAL_STEP,-1);push();push();push();push();expect_view(V_CAL_DONE,-1);expect("custom slot saved",slots[6]._cal_frequency0==14000000&&slots[6]._cal_frequency1==16000000);keyl("S21");expect("custom grid restored",frequency0==14000000&&frequency1==16000000&&sweep_points==101);
@@ -806,7 +809,7 @@ int main(int argc, char **argv) {
   expect("OPEN standard has distinct contextual translation",strcmp(dt_tr("OPEN standard"),"OPEN standard")!=0&&strcmp(dt_tr("OPEN standard"),dt_tr("OPEN"))!=0);
   dt_lang=0;memset(&U,0,sizeof U);dt_ui_start();expect("language restored after UI state reset",dt_lang==1);
   dt_go(V_ADV,A_TX);dt_select();loop_once();shot("s21_chinese");expect("Chinese display list",!dt_gfx_overflow());
-  keyl("SET");shot("s21_settings_chinese");expect("Chinese settings display list",!dt_gfx_overflow());keyl("BACK");
+  keyl("SET");shot("s21_settings_chinese");expect("Chinese settings display list",!dt_gfx_overflow());U.sel=11;push();shot("s21_more_chinese");expect("Chinese extended menus display list",!dt_gfx_overflow());U.sel=11;push();shot("s21_analysis_chinese");keyl("BACK");keyl("BACK");keyl("BACK");
   keyl("CAL");U.sel=SAVEAREA_MAX+1;push();shot("solt_setup_chinese");keyl("START");push();push();push();shot("solt_thru_chinese");keyl("BACK");keyl("MENU");expect_view(V_TX,-1);
   printf("H4 SOLT/S21 UI: %d failures\n",fails);if(!fails)puts("ALL PASSED");return fails!=0;
 #elif defined(DT_FV2)

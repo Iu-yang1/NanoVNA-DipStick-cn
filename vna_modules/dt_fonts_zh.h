@@ -5,6 +5,6 @@
 typedef struct __attribute__((packed)) { uint16_t off; uint8_t w, h; int8_t xo, yo; uint8_t adv; } dt_zglyph_t;
 typedef struct { const dt_zglyph_t *g; const uint8_t *bits; uint8_t height, ascent; } dt_zfont_t;
 
-#define DT_ZH_CHARS 406
+#define DT_ZH_CHARS 422
 
 extern const dt_zfont_t dt_zf_16;   // 14px, line 25

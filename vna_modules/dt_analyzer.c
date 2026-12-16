@@ -14,6 +14,10 @@
  * any later version.
  */
 #ifdef __DT_ANALYZER__
+#if defined(DT_H4_SOLT) && defined(__arm__) && defined(__GNUC__)
+#pragma GCC push_options
+#pragma GCC optimize ("Os")
+#endif
 
 //------------------------------------------------------------------------------
 // Band presets (ITU Region 2 / US base edges). Menu groups: see DT_BAND_* in
@@ -775,4 +779,7 @@ int dt_select_band(int b) {
   return slot;
 }
 
+#if defined(DT_H4_SOLT) && defined(__arm__) && defined(__GNUC__)
+#pragma GCC pop_options
+#endif
 #endif // __DT_ANALYZER__
