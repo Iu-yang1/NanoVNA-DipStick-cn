@@ -69,6 +69,7 @@ static void dt_h4_tx_invalidate(void){sim_fresh=false;}
 #define CALSTAT_ED 0x01
 #define CALSTAT_ES 0x20
 #define CALSTAT_ER 0x40
+#define CALSTAT_ET 0x80
 #define REDRAW_PLOT 0x01
 #define REDRAW_ALL  0x02
 #define UI_NORMAL 0
@@ -347,12 +348,7 @@ static bool dt_h4_solt_collect(unsigned type){
   for(unsigned k=0;k<DT_H4_SOL_POINTS;k++){
     dt_cpx rx=dt_c(type==CAL_OPEN?1:type==CAL_SHORT?(sim_bad_short?1:-1):sim_bad_load?1:0,0),tx=dt_c(0,0);
     if(type==CAL_THRU){rx=dt_c(.08f,0);tx=dt_c(sim_bad_thru?0:1,0);}
-    dt_h4_set(cal_data,type,k,type==CAL_THRU?tx:rx);
-    if(type==CAL_OPEN)dt_h4_set(cal_data,H4_OPEN_TX,k,tx);
-    if(type==CAL_SHORT)dt_h4_set(cal_data,H4_SHORT_TX,k,tx);
-    if(type==CAL_THRU)dt_h4_set(cal_data,H4_THRU_RX,k,rx);
-    if(type==CAL_SHORT&&!dt_h4_usable(dt_sub(rx,dt_h4_get(cal_data,H4_OPEN,k))))return false;
-    if(type==CAL_LOAD||type==CAL_THRU){dt_solt_point p=dt_h4_point(cal_data,k,k,0);if(type==CAL_LOAD?!dt_h4_sol_valid(&p):!dt_h4_point_valid(&p))return false;}
+    if(!dt_h4_capture_point(cal_data,type,k,rx,tx))return false;
   }
   cal_status|=1u<<type;sim_now+=800;return true;
 }

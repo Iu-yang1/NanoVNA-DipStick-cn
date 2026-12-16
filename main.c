@@ -1361,13 +1361,7 @@ bool dt_h4_solt_collect(unsigned type){
   sample_func=saved_sample;config._bandwidth=bw;if(!complete)return false;
   for(unsigned k=0;k<DT_H4_SOL_POINTS;k++){
     dt_cpx rx=dt_c(measured[0][k][0],measured[0][k][1]),tx=dt_c(measured[1][k][0],measured[1][k][1]);
-    if(!dt_solt_finite(rx.re)||!dt_solt_finite(rx.im)||(type!=CAL_LOAD&&(!dt_solt_finite(tx.re)||!dt_solt_finite(tx.im))))return false;
-    dt_h4_set(cal_data,type,k,type==CAL_THRU?tx:rx);
-    if(type==CAL_OPEN)dt_h4_set(cal_data,H4_OPEN_TX,k,tx);
-    else if(type==CAL_SHORT)dt_h4_set(cal_data,H4_SHORT_TX,k,tx);
-    else if(type==CAL_THRU)dt_h4_set(cal_data,H4_THRU_RX,k,rx);
-    if(type==CAL_SHORT&&!dt_h4_usable(dt_sub(rx,dt_h4_get(cal_data,H4_OPEN,k))))return false;
-    if(type==CAL_LOAD||type==CAL_THRU){dt_solt_point p=dt_h4_point(cal_data,k,k,0);if(type==CAL_LOAD?!dt_h4_sol_valid(&p):!dt_h4_point_valid(&p))return false;}
+    if(!dt_h4_capture_point(cal_data,type,k,rx,tx))return false;
   }
   cal_status|=flag;return true;
 }

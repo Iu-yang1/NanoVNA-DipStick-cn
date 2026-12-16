@@ -62,6 +62,19 @@ static inline int dt_h4_point_valid(const dt_solt_point *p){
     if(!dt_solt_cfinite(a)||!dt_solt_cfinite(b)||fabsf(b.re-1)>=.001f||fabsf(b.im)>=.001f)return 0;}
   return 1;
 }
+/* Shared record assembly, used by both the firmware acquisition and simulator.
+ * The caller clears this standard and all dependent flags before a sweep,
+ * and commits its flag only after every frequency passes. */
+static inline int dt_h4_capture_point(dt_h4_record a,unsigned type,unsigned k,dt_cpx rx,dt_cpx tx){
+  if(type>H4_THRU_TX||k>=DT_H4_SOL_POINTS||!dt_solt_cfinite(rx)||(type!=H4_LOAD&&!dt_solt_cfinite(tx)))return 0;
+  dt_h4_set(a,type,k,type==H4_THRU_TX?tx:rx);
+  if(type==H4_OPEN)dt_h4_set(a,H4_OPEN_TX,k,tx);
+  else if(type==H4_SHORT)dt_h4_set(a,H4_SHORT_TX,k,tx);
+  else if(type==H4_THRU_TX)dt_h4_set(a,H4_THRU_RX,k,rx);
+  if(type==H4_SHORT)return dt_h4_usable(dt_sub(rx,dt_h4_get(a,H4_OPEN,k)));
+  if(type==H4_LOAD||type==H4_THRU_TX){dt_solt_point p=dt_h4_point(a,k,k,0);return type==H4_LOAD?dt_h4_sol_valid(&p):dt_h4_point_valid(&p);}
+  return 1;
+}
 /* Raw observations are acquired on the rounded integer-Hz sweep grid.
  * Keep exact calibration knots exact, including those rounded down. */
 static inline uint32_t dt_h4_grid(uint32_t lo,uint32_t hi,unsigned i){

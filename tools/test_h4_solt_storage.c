@@ -35,5 +35,17 @@ int main(void){
   bad=p;bad.load=bad.open;assert(!dt_h4_sol_valid(&bad));bad=p;bad.thru_tx=dt_c(.02f,0);assert(!dt_h4_point_valid(&bad));
   bad=p;bad.thru_tx=dt_c(.02f,1e-11f);assert(!dt_h4_point_valid(&bad));
   bad=p;bad.open_tx=dt_nan();assert(!dt_h4_point_valid(&bad));bad=p;bad.thru_rx=dt_c(INFINITY,0);assert(!dt_h4_point_valid(&bad));
-  puts("H4 SOLT packed layout, exact rounded grid, degeneracy and THRU rejection; legacy format unchanged");
+  memset(a,0,sizeof a);
+  for(unsigned j=0;j<DT_H4_SOL_POINTS;j++){
+    assert(dt_h4_capture_point(a,H4_OPEN,j,p.open,p.open_tx));
+    assert(!dt_h4_capture_point(a,H4_SHORT,j,p.open,p.short_tx));
+    assert(dt_h4_capture_point(a,H4_SHORT,j,p.shorted,p.short_tx));
+    assert(!dt_h4_capture_point(a,H4_LOAD,j,p.open,dt_nan()));
+    assert(dt_h4_capture_point(a,H4_LOAD,j,p.load,dt_nan()));
+    assert(!dt_h4_capture_point(a,H4_THRU_TX,j,p.thru_rx,p.open_tx));
+    assert(dt_h4_capture_point(a,H4_THRU_TX,j,p.thru_rx,p.thru_tx));
+    dt_solt_point r=dt_h4_point(a,j,j,0);
+    assert(dt_h4_point_valid(&r));
+  }
+  puts("H4 SOLT packed layout, shared acquisition, exact rounded grid, degeneracy and THRU rejection; legacy format unchanged");
 }
