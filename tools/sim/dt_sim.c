@@ -733,10 +733,11 @@ int main(int argc, char **argv) {
   push();push();push();expect("THRU fourth step",U.cal_step==3);shot("solt_thru");
   sim_bad_thru=true;push();expect("invalid THRU stays in wizard",U.view==V_CAL_STEP&&U.cal_warn==5&&!(cal_status&CALSTAT_APPLY));
   shot("solt_invalid_thru");
-  sim_bad_thru=false;keyl("RETRY");expect_view(V_CAL_DONE,-1);shot("solt_saved");
+  sim_bad_thru=false;keyl("RETRY");expect_view(V_CAL_DONE,-1);dt_build_model();expect("completion identifies four standards",M.cal_steps==4);shot("solt_saved");
   expect("packed slot saved and 201 measurement grid restored",slot_used[0]&&(slots[0]._cal_status&0x90f)==0x90f&&slots[0]._cal_sweep_points==143&&sweep_points==201);
   dt_select_band(5);dt_go(V_ADV,A_TX);dt_select();loop_once();expect_view(V_TX,-1);dt_build_model();
   expect("S21 chart and bandwidth",M.chart_n==DT_CHART_MAX&&M.tx_bw>0&&M.tx_q>0);
+  float dlo=19.999f,dhi=20.001f;tx_plot_limits(&dlo,&dhi,TX_DELAY);expect("delay graph minimum span prevents numerical noise magnification",dhi-dlo>.099f&&dlo<20&&dhi>20);
   const char *fmt_names[]={"logmag","phase","linear","unwrap","delay","real","imag"};
   const char *fmt_labels[]={"LOG MAG (dB)","PHASE (deg)","LINEAR","UNWRAP (deg)","DELAY (ns)","REAL","IMAG"};
   for(int i=0;i<TX_FORMATS;i++){
@@ -778,6 +779,7 @@ int main(int argc, char **argv) {
   keyl("CAL");keyl("START");expect_view(V_CAL_STEP,-1);keyl("BACK");expect_view(V_CAL_SETUP,-1);keyl("MENU");expect_view(V_TX,-1);
   keyl("CAL");keyl("START");push();push();push();push();expect_view(V_CAL_DONE,-1);keyl("S21");expect_view(V_TX,-1);
   dt_go(V_ADV,A_LANG);push();expect("Chinese selected",dt_lang==1&&(config._vna_mode&DT_FLAG_LANG_ZH));expect("translation present",strcmp(dt_tr("S21 SETTINGS"),"S21 SETTINGS")!=0);
+  expect("OPEN standard has distinct contextual translation",strcmp(dt_tr("OPEN standard"),"OPEN standard")!=0&&strcmp(dt_tr("OPEN standard"),dt_tr("OPEN"))!=0);
   dt_lang=0;memset(&U,0,sizeof U);dt_ui_start();expect("language restored after UI state reset",dt_lang==1);
   dt_go(V_ADV,A_TX);dt_select();loop_once();shot("s21_chinese");expect("Chinese display list",!dt_gfx_overflow());
   keyl("SET");shot("s21_settings_chinese");expect("Chinese settings display list",!dt_gfx_overflow());keyl("BACK");

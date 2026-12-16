@@ -43,6 +43,11 @@ static inline float tx_value(const float (*z)[2],int n,int k,int fmt,int apertur
     default: return tx_db(v);
   }
 }
+// Prevent tiny numerical variation from filling the entire chart.
+static inline void tx_plot_limits(float *lo,float *hi,int fmt){
+  const float span=(fmt==TX_LINEAR||fmt==TX_REAL||fmt==TX_IMAG)?.02f:.1f;
+  if(*hi-*lo<span){float mid=(*lo+*hi)*.5f;*lo=mid-span*.5f;*hi=mid+span*.5f;}
+}
 // Threshold relative to selected local peak; indices are fractional for
 // interpolated crossing frequencies. Missing edges are never extrapolated.
 static inline tx_result_t tx_analyze(const float (*z)[2],int n,int peak,float drop) {

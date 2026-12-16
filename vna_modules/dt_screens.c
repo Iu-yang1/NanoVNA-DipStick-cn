@@ -693,7 +693,13 @@ static void build_cal_step(const dt_model_t *m) {
     if (cur) highlight(y, rh, m->cal_warn ? T->warn : T->accent);
     else dt_hline(0, y + rh - 1, DT_W, 1, T->rule);
     dt_text(18, y + (rh - dt_font_body.height) / 2, &dt_font_body, T->muted, DT_LEFT, dt_strdup(n));
-    dt_text(40, y + (rh - dt_font_big.height) / 2, &dt_font_big, cur ? T->accent_text : done ? T->muted : T->text, DT_LEFT, cal_part[i]);
+    const char *standard=cal_part[i];
+#ifdef DT_H4_SOLT
+    // OPEN in this context is a calibration standard, not the navigation action.
+    static const char *const standard_zh[]={"OPEN standard","SHORT standard","LOAD standard","THRU standard"};
+    if(dt_lang)standard=standard_zh[i];
+#endif
+    dt_text(40, y + (rh - dt_font_big.height) / 2, &dt_font_big, cur ? T->accent_text : done ? T->muted : T->text, DT_LEFT, standard);
     if (cur && m->cal_busy)
       dt_text(DT_W - 14, y + (rh - dt_font_small.height) / 2, &dt_font_small, T->accent_text, DT_RIGHT, "measuring...");
     else if (cur && m->cal_warn)
@@ -759,6 +765,9 @@ static void build_cal_done(const dt_model_t *m) {
   dt_frame(18, 40, 48, 48, 3, T->good);
   check_mark(28, 52, 28, 5, T->good);
   dt_text(80, 40, &dt_font_title, T->strong, DT_LEFT, "Calibrated");
+  #ifdef DT_H4_SOLT
+  if(m->cal_steps==4)dt_text(80,76,&dt_font_small,T->muted,DT_LEFT,"O/S/L + THRU (SOLT)");else
+  #endif
   dt_text(80, 76, &dt_font_small, T->muted, DT_LEFT, "PORT 1 " MDOT " open, short, load");
   int y = 112, rh = 32;
   dt_hline(0, y - 1, DT_W, 1, T->border);
@@ -1039,7 +1048,7 @@ static void build_tx(const dt_model_t *m){
   chart_frame(m);
   float lo=0,hi=0;bool have=false;
   for(int j=0;j<(m->tx_overlay?2:1);j++)for(int i=0;i<m->chart_n;i++){float v=j?m->cb[i]:m->ca[i];if(!tx_finite(v))continue;if(!have||v<lo)lo=v;if(!have||v>hi)hi=v;have=true;}
-  if(!have){lo=-1;hi=1;}else if(hi-lo<1e-5f){hi+=1;lo-=1;}
+  if(!have){lo=-1;hi=1;}else tx_plot_limits(&lo,&hi,m->tx_format);
   for(int i=1;i<4;i++)dt_hline(DT_CHART_PX,DT_CHART_PY+i*DT_CHART_PH/4,DT_CHART_PW,1,T->rule);
   tx_fmt(v,hi,2);dt_text(DT_CHART_PX+5,DT_CHART_PY+3,&dt_font_small,T->muted,DT_LEFT,dt_strdup(v));
   tx_fmt(v,lo,2);dt_text(DT_CHART_PX+5,DT_CHART_PY+DT_CHART_PH-16,&dt_font_small,T->muted,DT_LEFT,dt_strdup(v));
