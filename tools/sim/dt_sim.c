@@ -741,7 +741,7 @@ int main(int argc, char **argv) {
   keyl("SET");expect_view(V_TX_OPTIONS,-1);U.sel=0;push();U.sel=1;push();keyl("BACK");dt_build_model();
   expect("overlay and normalization enabled",M.tx_overlay&&M.tx_norm);
   dt_h4_tx_invalidate();dt_build_model();expect("incomplete sweep hidden",M.chart_n==0);loop_once();
-  for(int i=0;i<5;i++){DT_CFG_FLAGS=(DT_CFG_FLAGS&~7)|i;U.dirty=true;loop_once();expect("theme display list",!dt_gfx_overflow());}
+  for(int i=0;i<DT_THEME_COUNT;i++){DT_CFG_THEME=(DT_CFG_THEME&0xF0)|i;U.dirty=true;loop_once();dt_build_model();expect("theme selected and display list valid",M.theme==i&&!dt_gfx_overflow());}
   shot("s21_english");
   dt_go(V_ADV,A_LANG);push();expect("Chinese selected",dt_lang==1&&(config._vna_mode&DT_FLAG_LANG_ZH));expect("translation present",strcmp(dt_tr("S21 SETTINGS"),"S21 SETTINGS")!=0);
   dt_ui_start();expect("language restored",dt_lang==1);
