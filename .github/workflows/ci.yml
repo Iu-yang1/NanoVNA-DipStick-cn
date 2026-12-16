@@ -5,13 +5,29 @@ name: Build and test
 
 on:
   push:
-    branches: [main]
+    branches: [main, feature/h4-solt-s21]
   pull_request:
 
 permissions:
   contents: read
 
 jobs:
+  port-math:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: SOLT and S21 C regressions (normal and fast math)
+        run: |
+          set -euo pipefail
+          for opt in -fno-fast-math -ffast-math; do
+            for name in h4_solt h4_transmission; do
+              gcc -std=c11 -O2 "$opt" -Wall -Wextra -Werror "tools/test_$name.c" -lm -o "/tmp/test_$name"
+              "/tmp/test_$name"
+            done
+          done
+      - name: Aislop Python tooling advisory (not C coverage)
+        continue-on-error: true
+        run: npx --yes aislop@0.10.2 scan tools --json
   build:
     runs-on: ubuntu-24.04
     steps:
