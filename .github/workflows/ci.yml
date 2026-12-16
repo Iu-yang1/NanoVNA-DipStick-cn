@@ -20,7 +20,7 @@ jobs:
         run: |
           set -euo pipefail
           for opt in -fno-fast-math -ffast-math; do
-            for name in h4_solt h4_transmission; do
+            for name in h4_solt h4_transmission h4_solt_storage; do
               gcc -std=c11 -O2 "$opt" -Wall -Wextra -Werror "tools/test_$name.c" -lm -o "/tmp/test_$name"
               "/tmp/test_$name"
             done
@@ -59,6 +59,16 @@ jobs:
           mkdir -p out
           ./dt_sim --check h4_golden.txt | tee sim.log
           grep -q "ALL PASSED" sim.log
+
+      - name: H4 SOLT and S21 focused UI simulator
+        working-directory: tools/sim
+        env:
+          ASAN_OPTIONS: detect_leaks=0
+        run: |
+          gcc -O1 -g -w -fsanitize=address,undefined -fno-sanitize=object-size -fno-sanitize-recover=undefined -DDT_H4_SOLT -I../.. -I../../vna_modules -o dt_sim_solt dt_sim.c ../../vna_modules/{dt_screens,dt_gfx,dt_fonts,dt_fonts_zh,dt_i18n}.c -lm
+          mkdir -p out
+          ./dt_sim_solt | tee sim_solt.log
+          grep -q "ALL PASSED" sim_solt.log
 
       - name: Run the simulator tests for the NanoVNA V2_2 port (DT_V2)
         working-directory: tools/sim
@@ -107,7 +117,7 @@ jobs:
         working-directory: tools/sim
         run: |
           gcc -O1 -w -Istub -I../.. -I../../vna_modules -o storage_test storage_test.c -lm
-          gcc -O1 -w -DNANOVNA_F303 -Istub -I../.. -I../../vna_modules -o storage_test_h4 storage_test.c -lm
+          gcc -O1 -w -DNANOVNA_F303 -DDT_H4_SOLT -Istub -I../.. -I../../vna_modules -o storage_test_h4 storage_test.c -lm
           ./storage_test
           ./storage_test_h4
 

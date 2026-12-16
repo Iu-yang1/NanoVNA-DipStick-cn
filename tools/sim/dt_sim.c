@@ -44,6 +44,19 @@ enum { TRC_LOGMAG = 0, TRC_SMITH = 3, TRC_SWR = 6, TRC_R = 9, TRC_X = 10 };
 #define MEASURE_DT_ANALYZER 7
 #define MEASURE_UPD_SWEEP 1
 #define CALSTAT_APPLY 0x100
+#ifdef DT_H4_SOLT
+#include "../../vna_modules/dt_h4_solt_store.h"
+#define CALSTAT_H4_SOLT DT_H4_SOLT_FLAG
+#define CALSTAT_ENHANCED_RESPONSE 0x400
+#define CALSTAT_OPEN 2
+#define CALSTAT_SHORT 4
+#define CALSTAT_LOAD 1
+#define CALSTAT_THRU 8
+static float electrical_delayS21;
+static bool sim_fresh,sim_bad_thru;
+static bool dt_h4_tx_ready(void){return sim_fresh;}
+static void dt_h4_tx_invalidate(void){sim_fresh=false;}
+#endif
 #define CAL_LOAD 0
 #define CAL_OPEN 1
 #define CAL_SHORT 2
@@ -106,7 +119,7 @@ static struct { uint8_t _reserved; float _cal_data[5][SWEEP_POINTS_MAX][2]; } cu
 static int import_calls;
 static int dt_import_old_cal(void) { import_calls++; return 0; }
 
-static struct { uint8_t _reserved[4]; uint8_t _brightness; uint8_t _band_mode; } config = {{0}, 70, 0};
+static struct { uint8_t _reserved[4]; uint8_t _brightness; uint8_t _band_mode; uint16_t _vna_mode; } config = {{0}, 70, 0};
 static int band_mode_set = -1;
 static void si5351_set_band_mode(uint16_t t) { band_mode_set = t; }
 static properties_t slots[SAVEAREA_MAX]; static bool slot_used[SAVEAREA_MAX];
@@ -158,8 +171,15 @@ static void set_trace_enable(int t, bool e) { trace[t].enabled = e; }
 static void plot_set_measure_mode(int m) { measure_mode = m; }
 static void request_to_redraw(int f) { (void)f; }
 static const properties_t *get_properties(int id) { return slot_used[id] ? &slots[id] : NULL; }
-static void set_sweep_points(int n) { sweep_points = n; }
+static void set_sweep_points(int n) { sweep_points = n;
+#ifdef DT_H4_SOLT
+sim_fresh=false;
+#endif
+}
 static void set_sweep_frequency(int t, freq_t f) {
+#ifdef DT_H4_SOLT
+sim_fresh=false;
+#endif
   if (t == ST_CW) { frequency0 = frequency1 = f; return; }
   if (t == ST_START) { frequency0 = f; if (frequency1 < f) frequency1 = f; }
   else { frequency1 = f; if (frequency0 > f) frequency0 = f; }
@@ -169,6 +189,9 @@ static int load_properties(int id) {
   cal_status = p->_cal_status; cal_frequency0 = p->_cal_frequency0; cal_frequency1 = p->_cal_frequency1;
   cal_sweep_points = p->_cal_sweep_points; frequency0 = p->_frequency0; frequency1 = p->_frequency1; sweep_points = p->_sweep_points;
   current_props._reserved = p->_reserved;
+#ifdef DT_H4_SOLT
+  memcpy(cal_data,p->_cal_data,sizeof cal_data);sim_fresh=false;
+#endif
   return 0;
 }
 static int sim_flash_bad;              // pretend flash did not keep a calibration
@@ -286,7 +309,15 @@ static void sim_sweep(void) {
     double complex g = (cal_status & CALSTAT_APPLY) ? part_gamma(attached, f) : raw_reading(attached, f);
     if (glitch && sweep_points > 50 && (i == 23 || i == 117)) g = -g;   // one-point spikes, as at a generator mode change
     measured[0][i][0] = creal(g); measured[0][i][1] = cimag(g);
+#ifdef DT_H4_SOLT
+    double x=(i-(sweep_points-1)*0.5)/((sweep_points-1)*0.2), a=pow(10,-3*x*x/20);
+    double phase=-2*M_PI*f*(20e-9-electrical_delayS21);
+    measured[1][i][0]=a*cos(phase);measured[1][i][1]=a*sin(phase);
+#endif
   }
+#ifdef DT_H4_SOLT
+  sim_fresh=true;
+#endif
 }
 static void cal_collect(int type) {
   if (cal_frequency0 != frequency0 || cal_frequency1 != frequency1 || cal_sweep_points != sweep_points) {
@@ -299,6 +330,28 @@ static void cal_collect(int type) {
   sim_now += 800;
 }
 static void cal_done(void) { cal_status |= CALSTAT_APPLY; }
+#ifdef DT_H4_SOLT
+static void dt_h4_solt_begin(void){
+  cal_status=CALSTAT_H4_SOLT;cal_frequency0=frequency0;cal_frequency1=frequency1;cal_sweep_points=DT_H4_SOL_POINTS;
+  set_sweep_points(DT_H4_SOL_POINTS);memset(cal_data,0,sizeof cal_data);
+}
+static bool dt_h4_solt_collect(unsigned type){
+  if(type>CAL_THRU)return false;
+  for(unsigned k=0;k<DT_H4_SOL_POINTS;k++){
+    dt_cpx rx=dt_c(type==CAL_OPEN?1:type==CAL_SHORT?-1:0,0),tx=dt_c(0,0);
+    if(type==CAL_THRU){rx=dt_c(.08f,0);tx=dt_c(sim_bad_thru?0:1,0);}
+    dt_h4_set(cal_data,type,k,type==CAL_THRU?tx:rx);
+    if(type==CAL_OPEN)dt_h4_set(cal_data,H4_OPEN_TX,k,tx);
+    if(type==CAL_SHORT)dt_h4_set(cal_data,H4_SHORT_TX,k,tx);
+    if(type==CAL_THRU)dt_h4_set(cal_data,H4_THRU_RX,k,rx);
+  }
+  cal_status|=1u<<type;sim_now+=800;return true;
+}
+static bool dt_h4_solt_finish(void){
+  for(unsigned k=0;k<DT_H4_SOL_POINTS;k++){dt_solt_point p=dt_h4_point(cal_data,k,k,0);if(!dt_h4_point_valid(&p)){cal_status&=~(CALSTAT_THRU|CALSTAT_APPLY);return false;}}
+  cal_status|=CALSTAT_APPLY|CALSTAT_ENHANCED_RESPONSE;set_sweep_points(SWEEP_POINTS_MAX);return true;
+}
+#endif
 static void dt_sweep_now(freq_t lo, freq_t hi, uint16_t points) {
   set_sweep_points(points); set_sweep_frequency(ST_START, lo); set_sweep_frequency(ST_STOP, hi); sim_sweep();
 }
@@ -341,7 +394,11 @@ static void sim_flash_write(const void *buf) { memcpy(fake_flash, buf, DT_RESULT
 // Test driver
 //------------------------------------------------------------------------------
 static int fails, shot_n;
-static const char *view_name[] = {"MENU", "CHECK", "MULTI", "GROUPS", "BANDS", "CAL_SETUP", "CAL_STEP", "CAL_DONE", "SETTINGS", "ABOUT", "SAVED", "TUNE", "KEYPAD", "CHART", "CABLE", "HELP", "CABLE_TBL", "COAXT", "ADV"};
+static const char *view_name[] = {"MENU", "CHECK", "MULTI", "GROUPS", "BANDS", "CAL_SETUP", "CAL_STEP", "CAL_DONE", "SETTINGS", "ABOUT", "SAVED", "TUNE", "KEYPAD", "CHART", "CABLE", "HELP", "CABLE_TBL", "COAXT", "ADV"
+#ifdef DT_H4_SOLT
+, "TX", "TX_OPTIONS"
+#endif
+};
 
 static void loop_once(void) {           // one pass of the firmware's main loop
   sim_sweep();
@@ -669,7 +726,28 @@ static int dt_sim_fv2(void) {
 #endif
 
 int main(int argc, char **argv) {
-#if defined(DT_FV2)
+#if defined(DT_H4_SOLT)
+  dt_ui_start();loop_once();
+  dt_go(V_CAL_SETUP,0);dt_select();loop_once();
+  expect("SOLT calibration grid",U.solt_mode&&sweep_points==143);
+  push();push();push();expect("THRU fourth step",U.cal_step==3);shot("solt_thru");
+  sim_bad_thru=true;push();expect("invalid THRU stays in wizard",U.view==V_CAL_STEP&&U.cal_warn==5&&!(cal_status&CALSTAT_APPLY));
+  sim_bad_thru=false;push();expect_view(V_CAL_DONE,-1);
+  expect("packed slot saved and 201 measurement grid restored",slot_used[0]&&(slots[0]._cal_status&0x90f)==0x90f&&slots[0]._cal_sweep_points==143&&sweep_points==201);
+  dt_select_band(5);dt_go(V_ADV,A_TX);dt_select();loop_once();expect_view(V_TX,-1);dt_build_model();
+  expect("S21 chart and bandwidth",M.chart_n==DT_CHART_MAX&&M.tx_bw>0&&M.tx_q>0);
+  for(int i=0;i<TX_FORMATS;i++){dt_build_model();expect("format cycles",U.tx_format==i);expect("valid display list",!dt_gfx_overflow());keyl("FMT");}
+  keyl("MARK");expect("second marker active",U.tx_marker==1);
+  keyl("SET");expect_view(V_TX_OPTIONS,-1);U.sel=0;push();U.sel=1;push();keyl("BACK");dt_build_model();
+  expect("overlay and normalization enabled",M.tx_overlay&&M.tx_norm);
+  dt_h4_tx_invalidate();dt_build_model();expect("incomplete sweep hidden",M.chart_n==0);loop_once();
+  for(int i=0;i<5;i++){DT_CFG_FLAGS=(DT_CFG_FLAGS&~7)|i;U.dirty=true;loop_once();expect("theme display list",!dt_gfx_overflow());}
+  shot("s21_english");
+  dt_go(V_ADV,A_LANG);push();expect("Chinese selected",dt_lang==1&&(config._vna_mode&DT_FLAG_LANG_ZH));expect("translation present",strcmp(dt_tr("S21 SETTINGS"),"S21 SETTINGS")!=0);
+  dt_ui_start();expect("language restored",dt_lang==1);
+  dt_go(V_ADV,A_TX);dt_select();loop_once();shot("s21_chinese");expect("Chinese display list",!dt_gfx_overflow());
+  printf("H4 SOLT/S21 UI: %d failures\n",fails);if(!fails)puts("ALL PASSED");return fails!=0;
+#elif defined(DT_FV2)
   return dt_sim_fv2();
 #elif defined(DT_V2)
   return dt_sim_v2();

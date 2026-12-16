@@ -82,6 +82,25 @@ int main(void) {
   }
   expect("a slot past the end is refused", caldata_save(SAVEAREA_MAX) != 0 && get_properties(SAVEAREA_MAX) == NULL);
 
+#ifdef DT_H4_SOLT
+  printf("3b. Versioned SOLT and legacy coexistence\n");
+  int sid=SAVEAREA_MAX-1;
+  fill_props(9);
+  current_props._cal_status=DT_H4_SOLT_FLAG|DT_H4_SOLT_REQUIRED;
+  current_props._cal_sweep_points=DT_H4_SOL_POINTS;
+  current_props._cal_frequency0=1000000;current_props._cal_frequency1=30000000;
+  dt_h4_set(current_props._cal_data,H4_THRU_RX,142,dt_c(.125f,.25f));
+  expect("packed record saves",caldata_save(sid)==0&&caldata_verify(sid));
+  expect("legacy slot still readable",get_properties(0)!=NULL);
+  expect("packed record recalls",caldata_recall(sid)==0&&current_props.magic==DT_H4_SOLT_MAGIC);
+  dt_cpx z=dt_h4_get(current_props._cal_data,H4_THRU_RX,142);
+  expect("packed tail lossless",z.re==.125f&&z.im==.25f);
+  current_props._cal_status&=~8u;
+  expect("incomplete SOLT not saved",caldata_save(sid)!=0&&get_properties(sid)!=NULL);
+  ((uint8_t*)(uintptr_t)(SAVE_PROP_CONFIG_ADDR+sid*SAVE_PROP_CONFIG_SIZE))[100]^=1;
+  checksum_ok=0;expect("packed checksum detects corruption",get_properties(sid)==NULL);
+  fill_props(sid*10);expect("legacy replaces packed slot",caldata_save(sid)==0&&get_properties(sid)!=NULL);
+#endif
   printf("4. Corruption\n");
   uint8_t *p = (uint8_t *)(uintptr_t)(SAVE_PROP_CONFIG_ADDR + 1 * SAVE_PROP_CONFIG_SIZE);
   p[100] ^= 0x40;
