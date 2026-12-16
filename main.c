@@ -130,6 +130,7 @@ static uint16_t p_sweep = 0;
 #include "vna_modules/dt_h4_solt_store.h"
 static bool dt_h4_sweep_fresh;
 bool dt_h4_tx_ready(void) { return dt_h4_sweep_fresh; }
+void dt_h4_tx_invalidate(void){dt_h4_sweep_fresh=false;p_sweep=0;}
 static void dt_h4_correct_at(freq_t f, float data[4], bool tx);
 #endif
 // Sweep measured data

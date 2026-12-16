@@ -28,6 +28,9 @@ enum {
   DT_SCR_CABLE,        // cable length, loss and far end
   DT_SCR_HELP,         // help text for a screen (note), paragraphs split by '\n'
   DT_SCR_COAXT,        // Coax Test: length, open, short, Z0 and VF
+#ifdef DT_H4_SOLT
+  DT_SCR_TX,
+#endif
 };
 
 enum { DT_CHART_SWR = 0, DT_CHART_SMITH, DT_CHART_RX, DT_CHART_COUNT };
@@ -133,6 +136,12 @@ typedef struct {
 #endif
   // calibration
   uint8_t cal_step;            // 0 open, 1 short, 2 load
+#ifdef DT_H4_SOLT
+  uint8_t cal_steps,tx_format,tx_active,tx_overlay,tx_norm,tx_pos[2];
+  const char *tx_label,*tx_status;
+  float tx_value[2],tx_bw,tx_q,tx_ripple,tx_reject;
+  uint32_t tx_freq[2];
+#endif
   uint8_t cal_done_mask;       // bit per finished step
   uint8_t cal_save_bad;        // the calibration did not read back from flash
   uint8_t cal_warn;            // 0 none, else what the part reads like: 1 open, 2 short, 3 load; 4 the OPEN step was a load

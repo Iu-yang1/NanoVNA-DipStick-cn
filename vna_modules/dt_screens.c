@@ -604,7 +604,11 @@ static void build_tune(const dt_model_t *m) {
     wrap(18, y, DT_W - 36, &dt_font_small, T->para, "FREQ or tap the frequency to type one. Jog or " MINUS " / + moves it, STEP sets the step. White line: best SWR seen.", 15);
 }
 
-static const char *const cal_part[3] = {"OPEN", "SHORT", "LOAD"};
+static const char *const cal_part[] = {"OPEN", "SHORT", "LOAD"
+#ifdef DT_H4_SOLT
+,"THRU"
+#endif
+};
 
 #if defined(DT_HOST_PORT_ARROW)
 #include "dt_port_arrow.h"   // the host's own picture of its ports: port_arrow() and DT_PORT1_HINT
@@ -642,20 +646,26 @@ static void cal_header(const dt_model_t *m, int y, const char *right) {
 
 static void build_cal_step(const dt_model_t *m) {
   char b[80], step[16];   // longest line: "Step 2 needs the SHORT. Check the part on PORT 1 and measure again." (68 with the NUL)
+  int n=3;
+#ifdef DT_H4_SOLT
+  if(m->cal_steps==4)n=4;
+  if(n==4&&m->cal_step==3){dt_text(DT_W/2,30,&dt_font_big,T->accent_text,DT_CENTER,"PORT 1 <-> PORT 2");dt_text(DT_W/2,58,&dt_font_small,T->muted,DT_CENTER,"Connect the THRU cable");}else
+#endif
   port_arrow();
-  char *p = cat(step, "STEP "); p = dt_fmt_uint(p, m->cal_step + 1); cat(p, " OF 3");
+  char *p = cat(step, "STEP "); p = dt_fmt_uint(p, m->cal_step + 1); cat(p, n==4?" OF 4":" OF 3");
   cal_header(m, 92, dt_strdup(step));
   p = cat(b, "Attach the "); cat(p, cal_part[m->cal_step]);
   dt_text(18, 126, &dt_font_title, T->strong, DT_LEFT, dt_strdup(b));
   if (m->cal_step == 0)
     wrap(18, 168, DT_W - 36, &dt_font_body, T->para,
          DT_PORT1_HINT, 18);
+  else if(m->cal_step==3)wrap(18,168,DT_W-36,&dt_font_body,T->para,"Connect PORT 1 and PORT 2 at the calibration plane, then press MEASURE.",18);
   else {
     p = cat(b, "Swap in the "); p = cat(p, cal_part[m->cal_step]); cat(p, " on PORT 1, then press MEASURE.");
     wrap(18, 168, DT_W - 36, &dt_font_body, T->para, dt_strdup(b), 18);
   }
-  int y = 224, rh = 38;
-  for (int i = 0; i < 3; i++, y += rh) {
+  int y = 224, rh = n==4?29:38;
+  for (int i = 0; i < n; i++, y += rh) {
     char n[2] = {(char)('1' + i), 0};
     bool cur = (i == m->cal_step), done = (m->cal_done_mask >> i) & 1;
     if (cur) highlight(y, rh, m->cal_warn ? T->warn : T->accent);
@@ -675,9 +685,9 @@ static void build_cal_step(const dt_model_t *m) {
     } else if (i == 2)
       dt_text(DT_W - 14, y + (rh - dt_font_small.height) / 2, &dt_font_small, T->muted, DT_RIGHT, "50 " OHM);
   }
-  y += 18;
+  y += n==4?8:18;
   if (m->cal_warn) {
-    int bh = 86;
+    int bh = n==4?76:86;
     dt_frame(14, y, DT_W - 28, bh, 2, T->warn);
     int16_t t[6] = {36, (int16_t)(y + 14), 48, (int16_t)(y + 36), 24, (int16_t)(y + 36)};
     dt_poly(t, 3, T->warn);
@@ -685,7 +695,8 @@ static void build_cal_step(const dt_model_t *m) {
     dt_rect(35, y + 31, 2, 2, T->bg);
     const char *msg = NULL;
     int warn = m->cal_warn;
-    if (warn == 4) {
+    if(warn==5){dt_text(60,y+10,&dt_font_bodyb,T->warn,DT_LEFT,"Invalid SOLT data");msg="Retry or redo OPEN. No calibration has been saved.";}
+    else if (warn == 4) {
       bool alike = m->cal_step == 2;                 // found at the LOAD step: which of the two was wrong is not known
       dt_text(60, y + 12, &dt_font_big, T->warn, DT_LEFT, alike ? "OPEN and LOAD match" : "OPEN read like a LOAD");
       msg = alike ? "One of them was the wrong part. Put the OPEN on PORT 1 and press REDO OPEN."
@@ -703,7 +714,7 @@ static void build_cal_step(const dt_model_t *m) {
     dt_rect(27, y + 6, 2, 2, T->muted);
     dt_rect(27, y + 10, 2, 8, T->muted);
     wrap(50, y, DT_W - 68, &dt_font_body, T->muted,
-         "The parts are usually stamped O, S and L. A wrong part is caught at the next step.", 18);
+         n==4?"O/S/L on PORT 1; THRU connects both ports.":"The parts are usually stamped O, S and L. A wrong part is caught at the next step.", 18);
   }
   soft_keys(m);
 }
@@ -977,6 +988,52 @@ int dt_chart_hit(const dt_model_t *m, int x, int y) {
   return best;
 }
 
+#ifdef DT_H4_SOLT
+#include "dt_transmission.h"
+static void tx_draw_curve(const dt_model_t *m,const float *a,float lo,float hi,dt_color_t color){
+  int n=0;
+  for(int i=0;i<m->chart_n;i++){
+    if(!tx_finite(a[i])){if(n>=2)dt_polyline(dt_pts,n,2,color);n=0;continue;}
+    float v=(a[i]-lo)/(hi-lo);if(v<0)v=0;if(v>1)v=1;
+    dt_pts[2*n]=chart_x(m,i);dt_pts[2*n+1]=DT_CHART_PY+DT_CHART_PH-1-(int)(v*(DT_CHART_PH-1));n++;
+  }
+  if(n>=2)dt_polyline(dt_pts,n,2,color);
+}
+static void tx_fmt(char *b,float v,unsigned decimals){if(!tx_finite(v))strcpy(b,"--");else dt_fmt_fixed(b,v,decimals);}
+static void build_tx(const dt_model_t *m){
+  char b[48],v[24],*p;
+  dt_text(12,28,&dt_font_bodyb,T->accent_text,DT_LEFT,m->tx_label);
+  dt_text(DT_W-12,29,&dt_font_small,T->warn,DT_RIGHT,m->tx_status);
+  if(m->chart_n<2)dt_text(12,62,&dt_font_body,T->para,DT_LEFT,"Sweeping...");
+  else {
+    for(int k=0;k<2;k++){
+      p=cat(b,k?"M2 ":"M1 ");p=dt_fmt_fixed(p,m->tx_freq[k]/1e6f,3);cat(p," MHz");
+      int y=50+k*19;dt_text(12,y,&dt_font_small,k==m->tx_active?T->strong:T->muted,DT_LEFT,dt_strdup(b));
+      tx_fmt(v,m->tx_value[k],2);dt_text(DT_W-12,y,&dt_font_bodyb,k==m->tx_active?T->strong:T->muted,DT_RIGHT,dt_strdup(v));
+    }
+    p=cat(b,"Delta ");p=dt_fmt_fixed(p,((float)m->tx_freq[1]-(float)m->tx_freq[0])/1e6f,3);p=cat(p," MHz / ");tx_fmt(v,m->tx_value[1]-m->tx_value[0],2);cat(p,v);
+    dt_text(12,90,&dt_font_small,T->para,DT_LEFT,dt_strdup(b));
+  }
+  chart_frame(m);
+  float lo=0,hi=0;bool have=false;
+  for(int j=0;j<(m->tx_overlay?2:1);j++)for(int i=0;i<m->chart_n;i++){float v=j?m->cb[i]:m->ca[i];if(!tx_finite(v))continue;if(!have||v<lo)lo=v;if(!have||v>hi)hi=v;have=true;}
+  if(!have){lo=-1;hi=1;}else if(hi-lo<1e-5f){hi+=1;lo-=1;}
+  for(int i=1;i<4;i++)dt_hline(DT_CHART_PX,DT_CHART_PY+i*DT_CHART_PH/4,DT_CHART_PW,1,T->rule);
+  tx_fmt(v,hi,2);dt_text(DT_CHART_PX+5,DT_CHART_PY+3,&dt_font_small,T->muted,DT_LEFT,dt_strdup(v));
+  tx_fmt(v,lo,2);dt_text(DT_CHART_PX+5,DT_CHART_PY+DT_CHART_PH-16,&dt_font_small,T->muted,DT_LEFT,dt_strdup(v));
+  if(m->chart_n>=2){
+    if(m->tx_overlay)tx_draw_curve(m,m->cb,lo,hi,T->text);
+    tx_draw_curve(m,m->ca,lo,hi,T->trace_color);
+    for(int i=0;i<2;i++){int x=chart_x(m,m->tx_pos[i]);dt_vline(x,DT_CHART_PY,DT_CHART_PH,1,i==m->tx_active?T->strong:T->muted);}
+  }
+  if(m->tx_overlay)dt_text(DT_W-18,DT_CHART_PY+3,&dt_font_small,T->text,DT_RIGHT,"S11 / S21");
+  if(m->tx_norm)dt_text(DT_W-18,DT_CHART_PY+20,&dt_font_small,T->muted,DT_RIGHT,"REF NORM");
+  p=cat(b,"BW ");tx_fmt(v,m->tx_bw/1000,1);p=cat(p,v);p=cat(p," kHz  Q ");tx_fmt(v,m->tx_q,1);cat(p,v);
+  dt_text(12,412,&dt_font_small,T->para,DT_LEFT,dt_strdup(b));
+  p=cat(b,"Ripple ");tx_fmt(v,m->tx_ripple,1);p=cat(p,v);p=cat(p," dB  Range ");tx_fmt(v,m->tx_reject,1);p=cat(p,v);cat(p," dB");
+  dt_text(12,428,&dt_font_small,T->para,DT_LEFT,dt_strdup(b));soft_keys(m);
+}
+#endif
 static void build_chart(const dt_model_t *m) {
   char b1[24], b2[24];
   // Marker readout
@@ -1328,6 +1385,9 @@ void dt_screen_build(const dt_model_t *m) {
     case DT_SCR_TUNE:     status_bar(m); build_tune(m); soft_keys(m); break;
     case DT_SCR_KEYPAD:   status_bar(m); build_keypad(m); soft_keys(m); break;
     case DT_SCR_CHART:    status_bar(m); build_chart(m); break;
+#ifdef DT_H4_SOLT
+    case DT_SCR_TX:status_bar(m);build_tx(m);break;
+#endif
     case DT_SCR_CABLE:    status_bar(m); build_cable(m); break;
     case DT_SCR_HELP:     status_bar(m); build_help(m); break;
     case DT_SCR_COAXT:    status_bar(m); build_coaxt(m); break;
