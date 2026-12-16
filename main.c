@@ -118,7 +118,7 @@ DT_HOT static void cal_interpolate(int idx, freq_t f, float data[CAL_TYPE_COUNT]
 
 static uint16_t get_sweep_mask(void);
 static void update_frequencies(void);
-static int  set_frequency(freq_t freq);
+DT_HOT static int  set_frequency(freq_t freq);
 static void set_frequencies(freq_t start, freq_t stop, uint16_t points);
 DT_HOT static bool sweep(bool break_on_operation, uint16_t ch_mask);
 static void transform_domain(uint16_t ch_mask);
@@ -134,7 +134,7 @@ void dt_h4_tx_average(unsigned n){dt_h4_average=n;}
 void dt_h4_tx_run(bool run){if(run)sweep_mode|=SWEEP_ENABLE;else sweep_mode&=~(SWEEP_ENABLE|SWEEP_ONCE);}
 bool dt_h4_tx_ready(void) { return dt_h4_sweep_fresh; }
 void dt_h4_tx_invalidate(void){dt_h4_sweep_fresh=false;p_sweep=0;}
-static void dt_h4_correct_at(freq_t f, float data[4], bool tx);
+DT_HOT static void dt_h4_correct_at(freq_t f, float data[4], bool tx);
 #endif
 // Sweep measured data
 float measured[2][SWEEP_POINTS_MAX][2];
@@ -1139,7 +1139,7 @@ extern uint16_t timings[16];
 #define DSP_WAIT         while (wait_count) {__WFI();}
 #define RESET_SWEEP      {p_sweep = 0;}
 #ifdef DT_H4_SOLT
-static void dt_h4_sample(float *data,bool live){
+DT_HOT static void dt_h4_sample(float *data,bool live){
   (*sample_func)(data);
   unsigned n=live?dt_h4_average:1;
   for(unsigned i=1;i<n;i++){float z[2];DSP_START(0);DSP_WAIT;(*sample_func)(z);data[0]+=z[0];data[1]+=z[1];}
@@ -1326,7 +1326,7 @@ static bool sweep(bool break_on_operation, uint16_t mask)
 
 #ifdef DT_H4_SOLT
 _Static_assert(SWEEP_POINTS_MAX==DT_H4_RECORD_COLS && CAL_TYPE_COUNT==DT_H4_RECORD_ROWS && DT_H4_CAL_POINTS==DT_H4_SOL_POINTS,"packed calibration geometry");
-static freq_t dt_h4_cal_freq(unsigned i){
+DT_HOT static freq_t dt_h4_cal_freq(unsigned i){
   return cal_frequency0+((uint64_t)(cal_frequency1-cal_frequency0)*i+(DT_H4_SOL_POINTS-1)/2)/(DT_H4_SOL_POINTS-1);
 }
 static void dt_h4_correct_at(freq_t f,float data[4],bool tx){

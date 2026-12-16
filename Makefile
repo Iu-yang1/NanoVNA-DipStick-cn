@@ -303,7 +303,7 @@ include $(RULESPATH)/rules.mk
 # the rest is -Os. (lcd.c at -O2 costs 1.6 KB for DMA set-up code: not worth it)
 ifeq ($(TARGET),F303)
 # Keep acquisition, clocks, audio DSP and LCD rendering at the established optimization level.
-DT_HOT_SRC = main dsp vna_math si5351 tlv320aic3204 lcd dt_gfx
+DT_HOT_SRC = dsp vna_math si5351 tlv320aic3204 lcd dt_gfx
 $(addprefix $(OBJDIR)/,$(addsuffix .o,$(DT_HOT_SRC))): OPT := $(subst -Os,-O2,$(OPT)) -fno-inline-small-functions
 else
 DT_HOT_SRC = dsp vna_math
