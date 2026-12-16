@@ -244,9 +244,11 @@ static struct {
 } U;
 
 #ifdef DT_H4_SOLT
-// The classic plot index is unused while the full-screen UI owns the display.
-// Only the S21 session owns these 402 bytes; discard on range changes or exit.
-static int16_t *dt_tx_reference(void){uint32_t bytes;return (int16_t*)plot_scratch_memory(&bytes);}
+// DT-only H4 does not link the classic plot index. Reserve the last 404
+// bytes of the existing display arena while a reference is stored.
+static uint32_t dt_gfx_mem[(8020 + (sizeof(void *) - 4) * 2 * 150) / 4];
+#define DT_TX_REF_BYTES ((SWEEP_POINTS_MAX * sizeof(int16_t)+3)&~3u)
+static int16_t *dt_tx_reference(void){return (int16_t*)((uint8_t*)dt_gfx_mem+sizeof dt_gfx_mem-DT_TX_REF_BYTES);}
 static void dt_tx_clear_ref(void){U.tx_ref_mode=U.tx_full_norm=U.tx_norm=0;U.tx_ref_n=0;}
 static bool dt_tx_has_ref(void){return U.tx_ref_n==sweep_points&&U.tx_ref_n>=2;}
 static void dt_tx_restart(void){U.tx_hold=0;dt_h4_tx_invalidate();dt_h4_tx_run(true);}
@@ -844,7 +846,7 @@ static void dt_build_model(void) {
     M.tx_overlay=U.tx_overlay&&U.tx_format==TX_DB&&!U.tx_full_norm;M.tx_norm=U.tx_norm||U.tx_full_norm;
     M.tx_reference=dt_tx_has_ref()&&U.tx_ref_mode&&U.tx_format==TX_DB&&!M.tx_overlay&&!U.tx_full_norm;
     M.tx_hold=U.tx_hold;M.tx_points=sweep_points;
-    if(U.tx_lo!=frequency0||U.tx_hi!=frequency1){U.tx_lo=frequency0;U.tx_hi=frequency1;U.tx_norm=0;U.tx_ref=0;U.tx_mk[0]=0;U.tx_mk[1]=sweep_points-1;M.tx_norm=0;}
+    if(U.tx_lo!=frequency0||U.tx_hi!=frequency1){U.tx_lo=frequency0;U.tx_hi=frequency1;dt_tx_clear_ref();U.tx_ref=0;U.tx_mk[0]=0;U.tx_mk[1]=sweep_points-1;M.tx_norm=0;}
     M.tx_bw=M.tx_q=M.tx_ripple=M.tx_reject=NAN;
     if(dt_h4_tx_ready()&&sweep_points>=2&&frequency1>frequency0){
       int n=sweep_points,ap=1<<(U.tx_aperture&3),nn=DT_CHART_MAX;
@@ -1039,6 +1041,9 @@ static void dt_build_model(void) {
   }
   case V_KEYPAD:
     M.screen = DT_SCR_KEYPAD; M.title = U.kp_target ? "ENTER TARGET" : "ENTER FREQUENCY";
+    #ifdef DT_H4_SOLT
+    if(U.tx_key){static const char *const titles[]={"Start frequency","Stop frequency","Center frequency","Span"};M.title=titles[U.tx_key-1];}
+    #endif
     M.kp_text = U.kp;
     M.kp_err = U.kp_err;
     if (U.kp_target) dt_set_keys("BACK", "RESET", "kHz", "MHz");      // RESET: the target back to the MODE's frequency
@@ -1094,9 +1099,15 @@ static void dt_render(void) {
   // trace_index, but that shrinks with the point count: about 4 KB at 201.)
   // 8020 bytes on the H4; a 64-bit host (the simulator) has bigger primitives
   // (pointers), so it gets the same room for points and text
+  #ifndef DT_H4_SOLT
   static uint32_t dt_gfx_mem[(8020 + (sizeof(void *) - 4) * 2 * 150) / 4];
+  #endif
   DT_STEP("render v%d", U.view);
+  #ifdef DT_H4_SOLT
+  dt_gfx_set_memory(dt_gfx_mem,sizeof dt_gfx_mem-(U.tx_ref_n?DT_TX_REF_BYTES:0));
+  #else
   dt_gfx_set_memory(dt_gfx_mem, sizeof dt_gfx_mem);
+  #endif
   dt_build_model();
   DT_STEP(" model ok scr%d stars%d", M.screen, M.stars);
   dt_screen_build(&M);
@@ -1648,7 +1659,7 @@ static void dt_back(void) {
     case V_BANDS:     dt_go(V_GROUPS, U.group); break;
     case V_CAL_SETUP:
 #ifdef DT_H4_SOLT
-      if(U.tx_return){U.tx_return=0;dt_go(V_TX,0);break;}
+      if(U.tx_return){U.tx_return=0;dt_tx_range(U.tx_lo,U.tx_hi,U.tx_points);dt_go(V_TX,0);break;}
 #endif
       dt_go(V_MENU, M_CAL); break;
     case V_CAL_STEP:
