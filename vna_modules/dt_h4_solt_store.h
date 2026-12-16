@@ -45,10 +45,32 @@ static inline int dt_h4_record_header(uint32_t magic,unsigned status,unsigned n,
   if(magic==DT_H4_SOLT_MAGIC)return (status&(DT_H4_SOLT_FLAG|DT_H4_SOLT_REQUIRED))==(DT_H4_SOLT_FLAG|DT_H4_SOLT_REQUIRED)&&n==DT_H4_SOL_POINTS&&lo<hi;
   return !(status&DT_H4_SOLT_FLAG);
 }
+/* Same absolute squared-separation and leakage-subtracted THRU floor as
+ * SAA-2N dt_cal_check/tx_thru_usable. A unity replay alone is tautological. */
+static inline int dt_h4_usable(dt_cpx z){
+  float q=dt_norm(z);return dt_solt_cfinite(z)&&dt_solt_finite(q)&&q>1e-20f;
+}
+static inline int dt_h4_sol_valid(const dt_solt_point *p){
+  return dt_h4_usable(dt_sub(p->open,p->shorted))&&dt_h4_usable(dt_sub(p->open,p->load))&&dt_h4_usable(dt_sub(p->shorted,p->load));
+}
 static inline int dt_h4_point_valid(const dt_solt_point *p){
-  dt_cpx a=p->thru_rx,b=p->thru_tx;
-  dt_solt_correct(p,1,1,&a,&b);
-  return dt_solt_finite(a.re)&&dt_solt_finite(a.im)&&dt_solt_finite(b.re)&&dt_solt_finite(b.im)
-    &&fabsf(b.re-1)<.001f&&fabsf(b.im)<.001f;
+  if(!dt_h4_sol_valid(p)||!dt_solt_cfinite(p->open_tx)||!dt_solt_cfinite(p->short_tx)||!dt_solt_cfinite(p->thru_rx)||!dt_solt_cfinite(p->thru_tx))return 0;
+  dt_cpx slope=dt_div(dt_sub(p->short_tx,p->open_tx),dt_sub(p->shorted,p->open));
+  dt_cpx ref=dt_sub(dt_sub(p->thru_tx,p->open_tx),dt_mul(slope,dt_sub(p->thru_rx,p->open)));
+  if(!dt_h4_usable(ref))return 0;
+  for(int er=0;er<2;er++){dt_cpx a=p->thru_rx,b=p->thru_tx;dt_solt_correct(p,1,er,&a,&b);
+    if(!dt_solt_cfinite(a)||!dt_solt_cfinite(b)||fabsf(b.re-1)>=.001f||fabsf(b.im)>=.001f)return 0;}
+  return 1;
+}
+/* Raw observations are acquired on the rounded integer-Hz sweep grid.
+ * Keep exact calibration knots exact, including those rounded down. */
+static inline uint32_t dt_h4_grid(uint32_t lo,uint32_t hi,unsigned i){
+  return lo+((uint64_t)(hi-lo)*i+(DT_H4_SOL_POINTS-1)/2)/(DT_H4_SOL_POINTS-1);
+}
+static inline unsigned dt_h4_grid_left(uint32_t lo,uint32_t hi,uint32_t f){
+  if(f<=lo)return 0;if(f>=hi)return DT_H4_SOL_POINTS-1;
+  unsigned i=(uint64_t)(f-lo)*(DT_H4_SOL_POINTS-1)/(hi-lo);
+  while(i+1<DT_H4_SOL_POINTS&&dt_h4_grid(lo,hi,i+1)<=f)i++;
+  return i;
 }
 #endif

@@ -19,5 +19,13 @@ int main(void){
   assert(!dt_h4_record_header(DT_H4_SOLT_MAGIC,0x090f,143,2000,1000));
   assert(!dt_h4_record_header(0x434f4e54,0x090f,143,1000,2000));
   assert(dt_h4_record_header(0x434f4e54,0x0161,201,1000,2000));
-  puts("H4 SOLT packed layout: 1001 distinct complex observations; legacy format unchanged");
+  /* Exact grid knots, including rounding down; no off-by-one at calibration knots. */
+  const uint32_t starts[]={10000,1500000,45000000,800000000},ends[]={10142,31000000,475000000,1000000000};
+  for(unsigned r=0;r<4;r++)for(unsigned k=0;k<DT_H4_SOL_POINTS;k++){uint32_t f=dt_h4_grid(starts[r],ends[r],k);assert(dt_h4_grid_left(starts[r],ends[r],f)==k);}
+  dt_solt_point p={dt_c(1,0),dt_c(-1,0),dt_c(0,0),dt_c(.02f,0),dt_c(.02f,0),dt_c(.08f,0),dt_c(1.02f,0)};
+  assert(dt_h4_point_valid(&p));dt_solt_point bad=p;bad.shorted=bad.open;assert(!dt_h4_sol_valid(&bad)&&!dt_h4_point_valid(&bad));
+  bad=p;bad.load=bad.open;assert(!dt_h4_sol_valid(&bad));bad=p;bad.thru_tx=dt_c(.02f,0);assert(!dt_h4_point_valid(&bad));
+  bad=p;bad.thru_tx=dt_c(.02f,1e-11f);assert(!dt_h4_point_valid(&bad));
+  bad=p;bad.open_tx=dt_nan();assert(!dt_h4_point_valid(&bad));bad=p;bad.thru_rx=dt_c(INFINITY,0);assert(!dt_h4_point_valid(&bad));
+  puts("H4 SOLT packed layout, exact rounded grid, degeneracy and THRU rejection; legacy format unchanged");
 }

@@ -53,7 +53,7 @@ enum { TRC_LOGMAG = 0, TRC_SMITH = 3, TRC_SWR = 6, TRC_R = 9, TRC_X = 10 };
 #define CALSTAT_LOAD 1
 #define CALSTAT_THRU 8
 static float electrical_delayS21;
-static bool sim_fresh,sim_bad_thru,sim_run=true;
+static bool sim_fresh,sim_bad_thru,sim_bad_short,sim_bad_load,sim_run=true;
 static unsigned sim_avg=1;
 static double sim_s21_gain=1;
 static void dt_h4_tx_average(unsigned n){sim_avg=n;}
@@ -342,12 +342,14 @@ static void dt_h4_solt_begin(void){
 static bool dt_h4_solt_collect(unsigned type){
   if(type>CAL_THRU)return false;
   for(unsigned k=0;k<DT_H4_SOL_POINTS;k++){
-    dt_cpx rx=dt_c(type==CAL_OPEN?1:type==CAL_SHORT?-1:0,0),tx=dt_c(0,0);
+    dt_cpx rx=dt_c(type==CAL_OPEN?1:type==CAL_SHORT?(sim_bad_short?1:-1):sim_bad_load?1:0,0),tx=dt_c(0,0);
     if(type==CAL_THRU){rx=dt_c(.08f,0);tx=dt_c(sim_bad_thru?0:1,0);}
     dt_h4_set(cal_data,type,k,type==CAL_THRU?tx:rx);
     if(type==CAL_OPEN)dt_h4_set(cal_data,H4_OPEN_TX,k,tx);
     if(type==CAL_SHORT)dt_h4_set(cal_data,H4_SHORT_TX,k,tx);
     if(type==CAL_THRU)dt_h4_set(cal_data,H4_THRU_RX,k,rx);
+    if(type==CAL_SHORT&&!dt_h4_usable(dt_sub(rx,dt_h4_get(cal_data,H4_OPEN,k))))return false;
+    if(type==CAL_LOAD||type==CAL_THRU){dt_solt_point p=dt_h4_point(cal_data,k,k,0);if(type==CAL_LOAD?!dt_h4_sol_valid(&p):!dt_h4_point_valid(&p))return false;}
   }
   cal_status|=1u<<type;sim_now+=800;return true;
 }
@@ -744,8 +746,9 @@ int main(int argc, char **argv) {
   tap(150,DT_STATUS_H+M_TX*DT_MENU_ROW_H+DT_MENU_ROW_H/2);expect_view(V_TX,-1);expect("main menu touch opens S21",U.tx_from==1);shot("s21_from_main_menu_en");
   keyl("BACK");expect_view(V_MENU,M_TX);shot("h4_main_menu_selected_en");push();expect_view(V_TX,-1);keyl("BACK");expect_view(V_MENU,M_TX);
   dt_go(V_CAL_SETUP,0);dt_select();loop_once();
-  expect("SOLT calibration grid",U.solt_mode&&sweep_points==143);
-  push();push();push();expect("THRU fourth step",U.cal_step==3);shot("solt_thru");
+  expect("SOLT calibration grid",sweep_points==143);
+  push();sim_bad_short=true;push();expect("duplicate OPEN/SHORT refused before LOAD",U.cal_step==1&&U.cal_warn==5&&!(cal_status&CALSTAT_SHORT));sim_bad_short=false;keyl("RETRY");
+  sim_bad_load=true;push();expect("duplicate LOAD refused before THRU",U.cal_step==2&&U.cal_warn==5&&!(cal_status&CALSTAT_LOAD));sim_bad_load=false;keyl("RETRY");expect("THRU fourth step",U.cal_step==3);shot("solt_thru");
   sim_bad_thru=true;push();expect("invalid THRU stays in wizard",U.view==V_CAL_STEP&&U.cal_warn==5&&!(cal_status&CALSTAT_APPLY));
   shot("solt_invalid_thru");
   sim_bad_thru=false;keyl("RETRY");expect_view(V_CAL_DONE,-1);dt_build_model();expect("completion identifies four standards",M.cal_steps==4);shot("solt_saved");
@@ -809,7 +812,7 @@ int main(int argc, char **argv) {
   keyl("CAL");U.sel=6;push();expect_view(V_CAL_STEP,-1);push();push();push();push();expect_view(V_CAL_DONE,-1);expect("custom slot saved",slots[6]._cal_frequency0==14000000&&slots[6]._cal_frequency1==16000000);keyl("S21");expect("custom grid restored",frequency0==14000000&&frequency1==16000000&&sweep_points==101);
   dt_tx_open();loop_once();
   uint16_t saved_cal=cal_status;cal_status&=~CALSTAT_APPLY;dt_build_model();expect("uncalibrated status",!strcmp(M.tx_status,"RAW / NO CAL"));cal_status=CALSTAT_APPLY;dt_build_model();expect("legacy SOL status",!strcmp(M.tx_status,"SOL / LEGACY"));cal_status=saved_cal;
-  keyl("CAL");expect_view(V_TX_SLOT,-1);U.sel=SAVEAREA_MAX+1;push();expect_view(V_CAL_SETUP,-1);keyl("MODE");expect("SOL mode can be selected",!U.solt_mode);keyl("MODE");expect("SOLT mode can be selected",U.solt_mode);keyl("MENU");expect_view(V_TX,-1);
+  keyl("CAL");expect_view(V_TX_SLOT,-1);U.sel=SAVEAREA_MAX+1;push();expect_view(V_CAL_SETUP,-1);dt_build_model();expect("SOLT only setup, no mode switch",!strcmp(M.title,"SOLT CALIBRATE")&&M.keys[4]==NULL);shot("solt_only_setup_en");keyl("MENU");expect_view(V_TX,-1);
   keyl("CAL");U.sel=SAVEAREA_MAX+1;push();keyl("START");expect_view(V_CAL_STEP,-1);keyl("BACK");expect_view(V_CAL_SETUP,-1);keyl("MENU");expect_view(V_TX,-1);
   keyl("CAL");U.sel=SAVEAREA_MAX+1;push();keyl("START");push();push();push();push();expect_view(V_CAL_DONE,-1);keyl("S21");expect_view(V_TX,-1);
   dt_go(V_ADV,A_LANG);push();expect("Chinese selected",dt_lang==1&&(config._vna_mode&DT_FLAG_LANG_ZH));expect("translation present",strcmp(dt_tr("S21 SETTINGS"),"S21 SETTINGS")!=0);

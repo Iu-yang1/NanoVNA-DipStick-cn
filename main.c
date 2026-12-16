@@ -1327,19 +1327,22 @@ static bool sweep(bool break_on_operation, uint16_t mask)
 #ifdef DT_H4_SOLT
 _Static_assert(SWEEP_POINTS_MAX==DT_H4_RECORD_COLS && CAL_TYPE_COUNT==DT_H4_RECORD_ROWS && DT_H4_CAL_POINTS==DT_H4_SOL_POINTS,"packed calibration geometry");
 DT_HOT static freq_t dt_h4_cal_freq(unsigned i){
-  return cal_frequency0+((uint64_t)(cal_frequency1-cal_frequency0)*i+(DT_H4_SOL_POINTS-1)/2)/(DT_H4_SOL_POINTS-1);
+  return dt_h4_grid(cal_frequency0,cal_frequency1,i);
 }
 static void dt_h4_correct_at(freq_t f,float data[4],bool tx){
   unsigned i=0,j=0;float t=0;
   if(f>=cal_frequency1)i=j=DT_H4_SOL_POINTS-1;
   else if(f>cal_frequency0){
-    i=(uint64_t)(f-cal_frequency0)*(DT_H4_SOL_POINTS-1)/(cal_frequency1-cal_frequency0);
-    j=i+1;
-    unsigned h=si5351_get_harmonic_lvl(f);
-    if(si5351_get_harmonic_lvl(dt_h4_cal_freq(i))!=h){
-      i=j; if(j+1<DT_H4_SOL_POINTS && si5351_get_harmonic_lvl(dt_h4_cal_freq(j+1))==h)j++;
-    }else if(si5351_get_harmonic_lvl(dt_h4_cal_freq(j))!=h){
-      j=i; if(i>0 && si5351_get_harmonic_lvl(dt_h4_cal_freq(i-1))==h)i--;
+    i=dt_h4_grid_left(cal_frequency0,cal_frequency1,f);
+    j=i;
+    if(dt_h4_cal_freq(i)!=f&&i+1<DT_H4_SOL_POINTS){
+      j=i+1;unsigned h=si5351_get_harmonic_lvl(f);
+      if(si5351_get_harmonic_lvl(dt_h4_cal_freq(i))!=h){
+        i=j; if(j+1<DT_H4_SOL_POINTS && si5351_get_harmonic_lvl(dt_h4_cal_freq(j+1))==h)j++;
+      }else if(si5351_get_harmonic_lvl(dt_h4_cal_freq(j))!=h){
+        j=i; if(i>0 && si5351_get_harmonic_lvl(dt_h4_cal_freq(i-1))==h)i--;
+      }
+      if(si5351_get_harmonic_lvl(dt_h4_cal_freq(i))!=h||si5351_get_harmonic_lvl(dt_h4_cal_freq(j))!=h){data[0]=data[1]=NAN;if(tx)data[2]=data[3]=NAN;return;}
     }
     if(i!=j){freq_t a=dt_h4_cal_freq(i),b=dt_h4_cal_freq(j);t=b>a?(float)((int64_t)f-a)/(b-a):0;}
   }
@@ -1364,8 +1367,10 @@ bool dt_h4_solt_collect(unsigned type){
   // Invalidate downstream standards on a re-measurement.
   cal_status &= ~(flag | (type==CAL_OPEN?(CALSTAT_SHORT|CALSTAT_LOAD|CALSTAT_THRU):type==CAL_SHORT?(CALSTAT_LOAD|CALSTAT_THRU):type==CAL_LOAD?CALSTAT_THRU:0));
   uint16_t bw=config._bandwidth;if(bw<BANDWIDTH_100)config._bandwidth=BANDWIDTH_100;
+  // Always acquire complex ratios, even if the USB diagnostic sample mode was changed.
+  void (*saved_sample)(float*)=sample_func;sample_func=calculate_gamma;
   bool complete=sweep(false,SWEEP_CH0_MEASURE|SWEEP_CH1_MEASURE);
-  config._bandwidth=bw;if(!complete)return false;
+  sample_func=saved_sample;config._bandwidth=bw;if(!complete)return false;
   for(unsigned k=0;k<DT_H4_SOL_POINTS;k++){
     dt_cpx rx=dt_c(measured[0][k][0],measured[0][k][1]),tx=dt_c(measured[1][k][0],measured[1][k][1]);
     if(!dt_solt_finite(rx.re)||!dt_solt_finite(rx.im)||(type!=CAL_LOAD&&(!dt_solt_finite(tx.re)||!dt_solt_finite(tx.im))))return false;
@@ -1373,12 +1378,18 @@ bool dt_h4_solt_collect(unsigned type){
     if(type==CAL_OPEN)dt_h4_set(cal_data,H4_OPEN_TX,k,tx);
     else if(type==CAL_SHORT)dt_h4_set(cal_data,H4_SHORT_TX,k,tx);
     else if(type==CAL_THRU)dt_h4_set(cal_data,H4_THRU_RX,k,rx);
+    if(type==CAL_SHORT&&!dt_h4_usable(dt_sub(rx,dt_h4_get(cal_data,H4_OPEN,k))))return false;
+    if(type==CAL_LOAD||type==CAL_THRU){dt_solt_point p=dt_h4_point(cal_data,k,k,0);if(type==CAL_LOAD?!dt_h4_sol_valid(&p):!dt_h4_point_valid(&p))return false;}
   }
   cal_status|=flag;return true;
 }
+static bool dt_h4_solt_valid(void){
+  if(!(cal_status&CALSTAT_H4_SOLT)||(cal_status&15)!=15||cal_sweep_points!=DT_H4_SOL_POINTS||cal_frequency0>=cal_frequency1)return false;
+  for(unsigned k=0;k<DT_H4_SOL_POINTS;k++){dt_solt_point p=dt_h4_point(cal_data,k,k,0);if(!dt_h4_point_valid(&p))return false;}
+  return true;
+}
 bool dt_h4_solt_finish(void){
-  if(!(cal_status&CALSTAT_H4_SOLT)||(cal_status&15)!=15||cal_sweep_points!=DT_H4_SOL_POINTS)return false;
-  for(unsigned k=0;k<DT_H4_SOL_POINTS;k++){dt_solt_point p=dt_h4_point(cal_data,k,k,0);if(!dt_h4_point_valid(&p)){cal_status&=~(CALSTAT_THRU|CALSTAT_APPLY);return false;}}
+  if(!dt_h4_solt_valid()){cal_status&=~(CALSTAT_THRU|CALSTAT_APPLY);return false;}
   cal_status|=CALSTAT_APPLY|CALSTAT_ENHANCED_RESPONSE;
   set_sweep_points(SWEEP_POINTS_MAX);lastsaveid=NO_SAVE_SLOT;
   request_to_redraw(REDRAW_BACKUP|REDRAW_CAL_STATUS);return true;
@@ -2026,8 +2037,10 @@ cal_collect(uint16_t type)
   };
   if (type >= ARRAY_COUNT(calibration_set)) return;
 #ifdef DT_H4_SOLT
-  // Native shell calibration starts a legacy record, never interprets raw SOLT as error terms.
-  if (cal_status & CALSTAT_H4_SOLT) { cal_status=0; lastsaveid=NO_SAVE_SLOT; }
+  // All new H4 records use the same ordered SOLT transaction as the UI.
+  if(type==CAL_OPEN&&(!(cal_status&CALSTAT_H4_SOLT)||(cal_status&CALSTAT_APPLY)||sweep_points!=DT_H4_SOL_POINTS||needInterpolate(frequency0,frequency1,sweep_points)))dt_h4_solt_begin();
+  if(!dt_h4_solt_collect(type))shell_printf("ERR SOLT: retry OPEN/SHORT/LOAD/THRU in order" VNA_SHELL_NEWLINE_STR);
+  return;
 #endif
 
   // reset old calibration if frequency range/points not some
@@ -2096,7 +2109,8 @@ void
 cal_done(void)
 {
 #ifdef DT_H4_SOLT
-  if(cal_status&CALSTAT_H4_SOLT){if(!(cal_status&CALSTAT_APPLY))dt_h4_solt_finish();return;}
+  if(!(cal_status&CALSTAT_APPLY)&&!dt_h4_solt_finish())shell_printf("ERR incomplete or invalid SOLT" VNA_SHELL_NEWLINE_STR);
+  return;
 #endif
   // Set Load/Ed to default if not calculated
   if (!(cal_status & CALSTAT_LOAD))
@@ -2222,14 +2236,18 @@ VNA_SHELL_FUNCTION(cmd_cal)
       cal_collect(CAL_THRU);
       return;
     case 4:
+#ifdef DT_H4_SOLT
+      shell_printf("SOLT uses OPEN/SHORT leakage; no separate ISOLN" VNA_SHELL_NEWLINE_STR);
+#else
       cal_collect(CAL_ISOLN);
+#endif
       return;
     case 5:
       cal_done();
       return;
     case 6:
 #ifdef DT_H4_SOLT
-      if ((cal_status&CALSTAT_H4_SOLT) && ((cal_status&15)!=15 || cal_sweep_points!=DT_H4_SOL_POINTS)) return;
+      if ((cal_status&CALSTAT_H4_SOLT) && !dt_h4_solt_valid()) {shell_printf("ERR incomplete or invalid SOLT" VNA_SHELL_NEWLINE_STR);return;}
       dt_h4_tx_invalidate();
 #endif
       cal_status |= CALSTAT_APPLY;

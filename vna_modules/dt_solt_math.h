@@ -16,7 +16,8 @@ static inline dt_cpx dt_scale(dt_cpx a,float k){return dt_c(a.re*k,a.im*k);}
 static inline dt_cpx dt_mul(dt_cpx a,dt_cpx b){return dt_c(a.re*b.re-a.im*b.im,a.re*b.im+a.im*b.re);}
 static inline float dt_norm(dt_cpx a){return a.re*a.re+a.im*a.im;}
 static inline int dt_solt_finite(float x){uint32_t u;memcpy(&u,&x,sizeof u);return (u&0x7f800000u)!=0x7f800000u;}
-static inline int dt_solt_nonzero(dt_cpx a){return dt_solt_finite(a.re)&&dt_solt_finite(a.im)&&dt_norm(a)>1e-30f;}
+static inline int dt_solt_cfinite(dt_cpx a){return dt_solt_finite(a.re)&&dt_solt_finite(a.im);}
+static inline int dt_solt_nonzero(dt_cpx a){float p=dt_norm(a);return dt_solt_cfinite(a)&&dt_solt_finite(p)&&p>1e-30f;}
 static inline dt_cpx dt_nan(void){return dt_c(NAN,NAN);}
 static inline dt_cpx dt_div(dt_cpx a,dt_cpx b){
   if(!dt_solt_nonzero(b))return dt_nan();

@@ -33,6 +33,7 @@ int main(void){
     dt_solt_correct(&p,0,0,&a,&b);near(a,.35f-.2f*I);
     assert(!dt_solt_finite(b.re));
     p.shorted=p.open;assert(!dt_solt_finite(dt_solt_reflection(&p,a).re));
+    assert(!dt_solt_nonzero(dt_c(3e38f,3e38f)));
   }
   puts("H4 SOLT: synthetic complex leakage, mismatch, THRU unity, SOL and ER modes passed");
 }
