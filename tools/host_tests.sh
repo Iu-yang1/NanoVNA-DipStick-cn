@@ -13,5 +13,7 @@ run() {   # name, extra gcc args...
   echo "== test_$name"; "$T/$name" | tail -n 2
 }
 run chprintf
+run h4_solt -std=c11
+run h4_transmission -std=c11
 python3 tools/check_argf.py
 python3 tools/check_argf.py SMITH=1
