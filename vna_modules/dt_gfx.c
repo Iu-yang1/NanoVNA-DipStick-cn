@@ -281,9 +281,9 @@ static void draw_text(const dt_prim_t *p) {
     if(i<DT_ZH_CHARS){
       const dt_zglyph_t *z=&dt_zf_16.g[i];
       int gy=p->y+((int)p->u.t.f->height-z->h)/2,gx=x+z->xo;
-      unsigned stride=(z->w+7)/8;
-      for(unsigned r=0;r<z->h;r++)for(unsigned c=0;c<z->w;c++)
-        if(dt_zf_16.bits[z->off+r*stride+c/8]&(0x80u>>(c&7)))put(gx+c,gy+r,p->c);
+      unsigned k=0;
+      for(unsigned r=0;r<z->h;r++)for(unsigned c=0;c<z->w;c++,k++)
+        if(dt_zf_16.bits[z->off+k/8]&(0x80u>>(k&7)))put(gx+c,gy+r,p->c);
       x+=z->adv;s++;continue;
     }
 #endif
