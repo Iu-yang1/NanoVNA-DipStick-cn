@@ -199,7 +199,7 @@ static struct {
   uint16_t tx_mk[2];
   freq_t tx_lo,tx_hi;
   float tx_ref;
-  uint8_t tx_points,tx_avg,tx_hold,tx_raw,tx_ref_mode,tx_full_norm,tx_peak_marker,tx_key,tx_slot,tx_custom,tx_from;
+  uint8_t tx_points,tx_avg,tx_hold,tx_raw,tx_ref_mode,tx_full_norm,tx_peak_marker,tx_key,tx_slot,tx_custom,tx_from,tx_delta_off;
   uint16_t tx_ref_n;
 #endif
   dt_result_t res;
@@ -253,13 +253,14 @@ static void dt_tx_clear_ref(void){U.tx_ref_mode=U.tx_full_norm=U.tx_norm=0;U.tx_
 static bool dt_tx_has_ref(void){return U.tx_ref_n==sweep_points&&U.tx_ref_n>=2;}
 static void dt_tx_restart(void){U.tx_hold=0;dt_h4_tx_invalidate();dt_h4_tx_run(true);}
 static void dt_tx_reset(void){dt_tx_clear_ref();dt_tx_restart();}
-static void dt_tx_range(freq_t lo,freq_t hi,unsigned n){
-  float delay=electrical_delayS21;
-  int slot=dt_cal_slot_for(lo,hi);if(slot>=0)load_properties(slot);else cal_status&=~CALSTAT_APPLY;
-  electrical_delayS21=delay;
+static void dt_tx_grid(freq_t lo,freq_t hi,unsigned n){
   set_sweep_points(n);set_sweep_frequency(ST_START,lo);set_sweep_frequency(ST_STOP,hi);
   U.tx_lo=lo;U.tx_hi=hi;U.tx_points=n;U.tx_mk[0]=0;U.tx_mk[1]=n-1;U.tx_raw=0;
   dt_h4_tx_average(U.tx_avg?U.tx_avg:1);dt_tx_reset();
+}
+static void dt_tx_range(freq_t lo,freq_t hi,unsigned n){
+  float delay=electrical_delayS21;int slot=dt_cal_slot_for(lo,hi);if(slot>=0)load_properties(slot);else cal_status&=~CALSTAT_APPLY;
+  electrical_delayS21=delay;dt_tx_grid(lo,hi,n);
 }
 static bool dt_tx_valid_range(int64_t lo,int64_t hi){return lo>=DT_KP_MIN&&hi<=FREQUENCY_MAX&&hi-lo>=U.tx_points-1;}
 static void dt_tx_store(void){
@@ -847,7 +848,7 @@ static void dt_build_model(void) {
     M.tx_status=U.tx_raw?"RAW":calibrated?((cal_status&CALSTAT_ENHANCED_RESPONSE)?"SOLT ER":"SOLT"):(cal_status&CALSTAT_APPLY)?((cal_status&CALSTAT_H4_SOLT)?"SOLT PARTIAL":"SOL / LEGACY"):"RAW / NO CAL";
     M.tx_overlay=U.tx_overlay&&U.tx_format==TX_DB&&!U.tx_full_norm;M.tx_norm=U.tx_norm||(U.tx_full_norm&&U.tx_format==TX_DB);
     M.tx_reference=dt_tx_has_ref()&&U.tx_ref_mode&&U.tx_format==TX_DB&&!M.tx_overlay&&!U.tx_full_norm;
-    M.tx_hold=U.tx_hold;M.tx_points=sweep_points;
+    M.tx_hold=U.tx_hold;M.tx_points=sweep_points;M.tx_delta_off=U.tx_delta_off;
     if(U.tx_lo!=frequency0||U.tx_hi!=frequency1){U.tx_lo=frequency0;U.tx_hi=frequency1;dt_tx_clear_ref();U.tx_ref=0;U.tx_mk[0]=0;U.tx_mk[1]=sweep_points-1;M.tx_norm=0;}
     M.tx_bw=M.tx_q=M.tx_ripple=M.tx_reject=NAN;
     if(dt_h4_tx_ready()&&sweep_points>=2&&frequency1>frequency0){
@@ -898,7 +899,7 @@ static void dt_build_model(void) {
     M.items[0].value=dt_multi_txt[0];M.items[1].value=dt_multi_txt[1];M.items[2].value=dt_multi_txt[2];
     M.items[3].value=U.tx_hold?"HOLD":"RUN";M.items[5].value=dt_tx_has_ref()?"OK":"--";
     M.items[6].value=U.tx_ref_mode?"ON":"OFF";M.items[7].value=U.tx_full_norm?"ON":"OFF";M.items[10].value=U.tx_peak_marker?"ON":"OFF";
-    dt_set_keys("BACK","UP","DOWN","CHANGE");break;
+    dt_set_keys("BACK","UP","DOWN","CHANGE");M.keys[4]=U.tx_delta_off?"M2 ON":"M2 OFF";break;
   }
   case V_TX_SLOT:
     M.screen=DT_SCR_LIST;M.title="S21 CALIBRATION";M.n_items=SAVEAREA_MAX+2;
@@ -920,7 +921,7 @@ static void dt_build_model(void) {
       if(a.edges!=3)vals[1]=vals[2]=NAN;
       int l=U.tx_mk[0],r=U.tx_mk[1];if(l>r){int j=l;l=r;r=j;}
       float low=300,high=-300;for(int j=l;j<=r;j++){float v=tx_db(measured[1][j]);if(tx_finite(v)){if(v<low)low=v;if(v>high)high=v;}}
-      if(high>=low){vals[6]=high-low;vals[7]=a.peak-low;}
+      if(!U.tx_delta_off&&high>=low){vals[6]=high-low;vals[7]=a.peak-low;}
       for(int j=0;j<8;j++)if(tx_finite(vals[j])&&fabsf(vals[j])<1e7f){dt_fmt_fixed(dt_multi_txt[j],vals[j],2);M.items[j].value=dt_multi_txt[j];}
     }
     M.note="Absolute S21; ripple and rejection between markers.";
@@ -2030,7 +2031,7 @@ static void dt_select(void) {
   case V_CAL_STEP:  if (!U.cal_busy) dt_cal_measure(); break;
   case V_CAL_DONE:
 #ifdef DT_H4_SOLT
-    if(U.tx_return){U.tx_return=0;U.tx_custom=0;dt_tx_range(U.tx_lo,U.tx_hi,U.tx_points);dt_go(V_TX,0);break;}
+    if(U.tx_return){U.tx_return=0;U.tx_custom=0;if((cal_status&CALSTAT_APPLY)&&cal_frequency0<=U.tx_lo&&cal_frequency1>=U.tx_hi)dt_tx_grid(U.tx_lo,U.tx_hi,U.tx_points);else dt_tx_range(U.tx_lo,U.tx_hi,U.tx_points);dt_go(V_TX,0);break;}
 #endif
     dt_open_check(); break;
   case V_SETTINGS:
@@ -2073,7 +2074,7 @@ static void dt_select(void) {
   case V_SAVED: dt_saved_compare(U.sel); break;
   case V_TUNE:  U.tune_step = (U.tune_step + 1) % DT_TUNE_STEPS; U.dirty = true; break;   // jog push: next step
   #ifdef DT_H4_SOLT
-  case V_TX:U.tx_marker^=1;U.dirty=true;break;
+  case V_TX:if(!U.tx_delta_off)U.tx_marker^=1;U.dirty=true;break;
   case V_TX_OPTIONS:
     switch(U.sel){
       case 0:U.tx_overlay^=1;break;
@@ -2250,10 +2251,13 @@ static void dt_key(int k) {
     if (k == 4) dt_kp_open();
     break;
   #ifdef DT_H4_SOLT
+  case V_TX_MORE:
+    if(k==4){U.tx_delta_off^=1;if(U.tx_delta_off)U.tx_marker=0;U.dirty=true;break;}
+    if(k==0)dt_back();if(k==1)dt_move(-1);if(k==2)dt_move(1);if(k==3)dt_select();break;
   case V_TX:
     if(k==0)dt_back();
     if(k==1){U.tx_format=(U.tx_format+1)%TX_FORMATS;U.dirty=true;}
-    if(k==2){U.tx_marker^=1;U.dirty=true;}
+    if(k==2){if(!U.tx_delta_off)U.tx_marker^=1;U.dirty=true;}
     if(k==3)dt_go(V_TX_OPTIONS,0);
     if(k==4){dt_go(V_TX_SLOT,U.tx_slot);}
     break;

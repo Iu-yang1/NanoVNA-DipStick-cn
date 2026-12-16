@@ -15,7 +15,7 @@ endif
 # Compiler options here.
 ifeq ($(USE_OPT),)
  ifeq ($(TARGET),F303)
-USE_OPT = -O2 -fno-inline-small-functions -ggdb -fomit-frame-pointer -falign-functions=4 --specs=nano.specs -fstack-usage -std=c11
+USE_OPT = -Os -ggdb -fomit-frame-pointer -falign-functions=4 --specs=nano.specs -fstack-usage -std=c11
 #USE_OPT+=-fstack-protector-strong
  else
 # DipStick Lite (the H, 128 KB): built for size. What runs per sweep point or
@@ -301,7 +301,11 @@ include $(RULESPATH)/rules.mk
 
 # DipStick Lite: these files stay at -O2 (signal processing, fast maths);
 # the rest is -Os. (lcd.c at -O2 costs 1.6 KB for DMA set-up code: not worth it)
-ifneq ($(TARGET),F303)
+ifeq ($(TARGET),F303)
+# Keep acquisition, clocks, audio DSP and LCD rendering at the established optimization level.
+DT_HOT_SRC = main dsp vna_math si5351 tlv320aic3204 lcd dt_gfx
+$(addprefix $(OBJDIR)/,$(addsuffix .o,$(DT_HOT_SRC))): OPT := $(subst -Os,-O2,$(OPT)) -fno-inline-small-functions
+else
 DT_HOT_SRC = dsp vna_math
 $(addprefix $(OBJDIR)/,$(addsuffix .o,$(DT_HOT_SRC))): OPT := $(subst -Os,-O2,$(OPT))
 endif

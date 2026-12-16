@@ -1040,13 +1040,13 @@ static void build_tx(const dt_model_t *m){
   dt_text(DT_W-12,29,&dt_font_small,T->warn,DT_RIGHT,m->tx_status);
   if(m->chart_n<2)dt_text(12,62,&dt_font_body,T->para,DT_LEFT,"Sweeping...");
   else {
-    for(int k=0;k<2;k++){
+    for(int k=0;k<(m->tx_delta_off?1:2);k++){
       p=cat(b,k?"M2 ":"M1 ");p=dt_fmt_fixed(p,m->tx_freq[k]/1e6f,3);cat(p," MHz");
       int y=50+k*19;dt_text(12,y,&dt_font_small,k==m->tx_active?T->strong:T->muted,DT_LEFT,dt_strdup(b));
       tx_fmt(v,m->tx_value[k],2);dt_text(DT_W-12,y,&dt_font_bodyb,k==m->tx_active?T->strong:T->muted,DT_RIGHT,dt_strdup(v));
     }
     p=cat(b,"Delta ");p=dt_fmt_fixed(p,((float)m->tx_freq[1]-(float)m->tx_freq[0])/1e6f,3);p=cat(p," MHz / ");tx_fmt(v,m->tx_value[1]-m->tx_value[0],2);cat(p,v);
-    dt_text(12,90,&dt_font_small,T->para,DT_LEFT,dt_strdup(b));
+    if(!m->tx_delta_off)dt_text(12,90,&dt_font_small,T->para,DT_LEFT,dt_strdup(b));
   }
   chart_frame(m);
   float lo=0,hi=0;bool have=false;
@@ -1058,7 +1058,7 @@ static void build_tx(const dt_model_t *m){
   if(m->chart_n>=2){
     if(m->tx_overlay||m->tx_reference)tx_draw_curve(m,m->cb,lo,hi,m->tx_reference?T->good:T->text);
     tx_draw_curve(m,m->ca,lo,hi,T->trace_color);
-    for(int i=0;i<2;i++){int x=chart_x(m,m->tx_pos[i]);dt_vline(x,DT_CHART_PY,DT_CHART_PH,1,i==m->tx_active?T->strong:T->muted);}
+    for(int i=0;i<(m->tx_delta_off?1:2);i++){int x=chart_x(m,m->tx_pos[i]);dt_vline(x,DT_CHART_PY,DT_CHART_PH,1,i==m->tx_active?T->strong:T->muted);}
   }
   if(m->tx_overlay)dt_text(DT_W-18,DT_CHART_PY+3,&dt_font_small,T->text,DT_RIGHT,"S11 / S21");
   if(m->tx_reference)dt_text(DT_W-18,DT_CHART_PY+3,&dt_font_small,T->good,DT_RIGHT,"REFERENCE");

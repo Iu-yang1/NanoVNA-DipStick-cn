@@ -785,7 +785,7 @@ int main(int argc, char **argv) {
   keyl("SET");U.sel=8;push();strcpy(U.kp,"10");keyl("MHz");expect("custom start applied",frequency0==10000000);
   U.sel=9;push();strcpy(U.kp,"20");keyl("MHz");expect("custom stop applied",frequency1==20000000);
   U.sel=10;push();expect("51 points",sweep_points==51);U.sel=10;push();expect("101 points",sweep_points==101);
-  U.sel=11;push();expect_view(V_TX_MORE,-1);shot("s21_more");
+  U.sel=11;push();expect_view(V_TX_MORE,-1);shot("s21_more");keyl("M2 OFF");expect("delta marker disabled",U.tx_delta_off&&U.tx_marker==0);keyl("M2 ON");expect("delta marker restored",!U.tx_delta_off);
   U.sel=0;push();strcpy(U.kp,"15");keyl("MHz");expect("center applied",frequency0==10000000&&frequency1==20000000);
   U.sel=1;push();strcpy(U.kp,"2");keyl("MHz");expect("span applied",frequency0==14000000&&frequency1==16000000);
   U.sel=2;push();expect("averaging forwarded",sim_avg==2);

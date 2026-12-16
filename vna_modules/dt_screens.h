@@ -137,7 +137,7 @@ typedef struct {
   // calibration
   uint8_t cal_step;            // 0 open, 1 short, 2 load
 #ifdef DT_H4_SOLT
-  uint8_t cal_steps,tx_format,tx_active,tx_overlay,tx_norm,tx_pos[2],tx_reference,tx_hold,tx_points;
+  uint8_t cal_steps,tx_format,tx_active,tx_overlay,tx_norm,tx_pos[2],tx_reference,tx_hold,tx_points,tx_delta_off;
   const char *tx_label,*tx_status;
   float tx_value[2],tx_bw,tx_q,tx_ripple,tx_reject;
   uint32_t tx_freq[2];
