@@ -736,6 +736,13 @@ static int dt_sim_fv2(void) {
 int main(int argc, char **argv) {
 #if defined(DT_H4_SOLT)
   dt_ui_start();loop_once();
+  expect_view(V_MENU,-1);dt_build_model();
+  expect("H4 main menu has explicit S21 entry",M.n_items==M_COUNT&&M_COUNT==10&&!strcmp(M.items[M_TX].label,"S21 Transmission"));
+  expect("S21 main menu row fully above soft keys",DT_STATUS_H+(M_TX+1)*DT_MENU_ROW_H<=DT_KEYS_Y);
+  expect("English S21 row label fits",dt_text_width(&dt_font_big,M.items[M_TX].label)<=DT_W-70);
+  shot("h4_main_menu_en");
+  tap(150,DT_STATUS_H+M_TX*DT_MENU_ROW_H+DT_MENU_ROW_H/2);expect_view(V_TX,-1);expect("main menu touch opens S21",U.tx_from==1);shot("s21_from_main_menu_en");
+  keyl("BACK");expect_view(V_MENU,M_TX);shot("h4_main_menu_selected_en");push();expect_view(V_TX,-1);keyl("BACK");expect_view(V_MENU,M_TX);
   dt_go(V_CAL_SETUP,0);dt_select();loop_once();
   expect("SOLT calibration grid",U.solt_mode&&sweep_points==143);
   push();push();push();expect("THRU fourth step",U.cal_step==3);shot("solt_thru");
@@ -808,6 +815,9 @@ int main(int argc, char **argv) {
   dt_go(V_ADV,A_LANG);push();expect("Chinese selected",dt_lang==1&&(config._vna_mode&DT_FLAG_LANG_ZH));expect("translation present",strcmp(dt_tr("S21 SETTINGS"),"S21 SETTINGS")!=0);
   expect("OPEN standard has distinct contextual translation",strcmp(dt_tr("OPEN standard"),"OPEN standard")!=0&&strcmp(dt_tr("OPEN standard"),dt_tr("OPEN"))!=0);
   dt_lang=0;memset(&U,0,sizeof U);dt_ui_start();expect("language restored after UI state reset",dt_lang==1);
+  dt_go(V_MENU,M_TX);loop_once();dt_build_model();expect("Chinese S21 menu entry translated",strcmp(dt_tr(M.items[M_TX].label),M.items[M_TX].label)!=0);
+  expect("Chinese S21 row label fits",dt_text_width(&dt_font_big,M.items[M_TX].label)<=DT_W-70);shot("h4_main_menu_zh");
+  tap(150,DT_STATUS_H+M_TX*DT_MENU_ROW_H+DT_MENU_ROW_H/2);expect_view(V_TX,-1);expect("Chinese main menu opens S21",U.tx_from==1);shot("s21_from_main_menu_zh");keyl("BACK");expect_view(V_MENU,M_TX);
   dt_go(V_ADV,A_TX);dt_select();loop_once();shot("s21_chinese");expect("Chinese display list",!dt_gfx_overflow());
   keyl("SET");shot("s21_settings_chinese");expect("Chinese settings display list",!dt_gfx_overflow());U.sel=11;push();shot("s21_more_chinese");expect("Chinese extended menus display list",!dt_gfx_overflow());U.sel=11;push();shot("s21_analysis_chinese");keyl("BACK");keyl("BACK");keyl("BACK");
   keyl("CAL");U.sel=SAVEAREA_MAX+1;push();shot("solt_setup_chinese");keyl("START");push();push();push();shot("solt_thru_chinese");keyl("BACK");keyl("MENU");expect_view(V_TX,-1);

@@ -563,7 +563,7 @@ static void dt_build_model(void) {
     static const char *const labels[M_COUNT] = {"Antenna Check", "Multi-band Scan", "Tune Mode", "SWR Chart", "Cable Check",
                                                 "Saved Results", "Calibrate", "Advanced", "Settings"
 #ifdef DT_H4_SOLT
-    , "Transmission"
+    , "S21 Transmission"
 #endif
     };
     bool any_cal = dt_own_cal();                   // starters alone still say START HERE
@@ -579,9 +579,6 @@ static void dt_build_model(void) {
       else M.items[M_SAVED].value = "none"; }
     M.items[M_SWR].value = dt_band >= 0 ? dt_bands[dt_band].name : NULL;
     M.items[M_ADV].value = "charts, coax";
-#ifdef DT_H4_SOLT
-    M.items[M_TX].value="S21";
-#endif
     M.items[M_CAL].value = !any_cal ? "START HERE" : dt_cal_state() == 1 ? "OK" : "NEEDED";
     M.items[M_CAL].value_good = any_cal && dt_cal_state() == 1;
     M.items[M_CAL].value_warn = !M.items[M_CAL].value_good;
