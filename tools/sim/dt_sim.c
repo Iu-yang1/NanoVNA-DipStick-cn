@@ -53,7 +53,10 @@ enum { TRC_LOGMAG = 0, TRC_SMITH = 3, TRC_SWR = 6, TRC_R = 9, TRC_X = 10 };
 #define CALSTAT_LOAD 1
 #define CALSTAT_THRU 8
 static float electrical_delayS21;
-static bool sim_fresh,sim_bad_thru;
+static bool sim_fresh,sim_bad_thru,sim_run=true;
+static unsigned sim_avg=1;
+static void dt_h4_tx_average(unsigned n){sim_avg=n;}
+static void dt_h4_tx_run(bool run){sim_run=run;}
 static bool dt_h4_tx_ready(void){return sim_fresh;}
 static void dt_h4_tx_invalidate(void){sim_fresh=false;}
 #endif
@@ -396,13 +399,17 @@ static void sim_flash_write(const void *buf) { memcpy(fake_flash, buf, DT_RESULT
 static int fails, shot_n;
 static const char *view_name[] = {"MENU", "CHECK", "MULTI", "GROUPS", "BANDS", "CAL_SETUP", "CAL_STEP", "CAL_DONE", "SETTINGS", "ABOUT", "SAVED", "TUNE", "KEYPAD", "CHART", "CABLE", "HELP", "CABLE_TBL", "COAXT", "ADV"
 #ifdef DT_H4_SOLT
-, "TX", "TX_OPTIONS"
+, "TX", "TX_OPTIONS", "TX_MORE", "TX_ANALYSIS", "TX_SLOT"
 #endif
 };
 
 static void loop_once(void) {           // one pass of the firmware's main loop
+  #ifdef DT_H4_SOLT
+  if(sim_run){sim_sweep();dt_ui_draw(REDRAW_PLOT);}else dt_ui_draw(0);
+  #else
   sim_sweep();
   if (!dt_ui_draw(REDRAW_PLOT)) {}
+  #endif
   sim_now += 300;
 }
 static void shot(const char *name) {
@@ -774,16 +781,33 @@ int main(int argc, char **argv) {
   dt_h4_tx_invalidate();dt_build_model();expect("incomplete sweep hidden",M.chart_n==0);loop_once();
   for(int i=0;i<DT_THEME_COUNT;i++){DT_CFG_THEME=(DT_CFG_THEME&0xF0)|i;U.dirty=true;loop_once();dt_build_model();expect("theme selected and display list valid",M.theme==i&&!dt_gfx_overflow());}
   shot("s21_english");
+  keyl("SET");U.sel=8;push();strcpy(U.kp,"10");keyl("MHz");expect("custom start applied",frequency0==10000000);
+  U.sel=9;push();strcpy(U.kp,"20");keyl("MHz");expect("custom stop applied",frequency1==20000000);
+  U.sel=10;push();expect("51 points",sweep_points==51);U.sel=10;push();expect("101 points",sweep_points==101);
+  U.sel=11;push();expect_view(V_TX_MORE,-1);shot("s21_more");
+  U.sel=0;push();strcpy(U.kp,"15");keyl("MHz");expect("center applied",frequency0==10000000&&frequency1==20000000);
+  U.sel=1;push();strcpy(U.kp,"2");keyl("MHz");expect("span applied",frequency0==14000000&&frequency1==16000000);
+  U.sel=2;push();expect("averaging forwarded",sim_avg==2);
+  U.sel=5;push();expect("reference stored",dt_tx_has_ref());U.sel=7;push();expect("pointwise normalized",U.tx_full_norm);
+  keyl("BACK");keyl("BACK");dt_build_model();expect("normalized curve flat",fabs(M.ca[0])<.02&&fabs(M.ca[50])<.02);
+  keyl("SET");U.sel=11;push();U.sel=7;push();U.sel=6;push();U.sel=6;push();U.sel=8;push();expect("peak search",abs((int)U.tx_mk[U.tx_marker]-50)<=1);
+  U.sel=9;push();expect("minimum search",U.tx_mk[U.tx_marker]==0||U.tx_mk[U.tx_marker]==100);
+  U.sel=11;push();expect_view(V_TX_ANALYSIS,-1);shot("s21_analysis");keyl("BACK");
+  U.sel=3;push();expect("hold stops sweep",!sim_run&&U.tx_hold==2);keyl("SET");U.sel=11;push();U.sel=4;push();expect("single sweep holds after completion",!sim_run&&U.tx_hold==2);
+  keyl("SET");U.sel=11;push();U.sel=3;push();expect("run resumes",sim_run&&!U.tx_hold);
+  keyl("CAL");expect_view(V_TX_SLOT,-1);shot("s21_slots");U.sel=SAVEAREA_MAX;push();expect("raw mode",U.tx_raw&&!(cal_status&CALSTAT_APPLY));keyl("CAL");U.sel=SAVEAREA_MAX;push();expect("calibrated mode restored",!U.tx_raw&&(cal_status&CALSTAT_APPLY));
+  keyl("CAL");U.sel=6;push();expect_view(V_CAL_STEP,-1);push();push();push();push();expect_view(V_CAL_DONE,-1);expect("custom slot saved",slots[6]._cal_frequency0==14000000&&slots[6]._cal_frequency1==16000000);keyl("S21");expect("custom grid restored",frequency0==14000000&&frequency1==16000000&&sweep_points==101);
+  dt_tx_open();loop_once();
   uint16_t saved_cal=cal_status;cal_status&=~CALSTAT_APPLY;dt_build_model();expect("uncalibrated status",!strcmp(M.tx_status,"RAW / NO CAL"));cal_status=CALSTAT_APPLY;dt_build_model();expect("legacy SOL status",!strcmp(M.tx_status,"SOL / LEGACY"));cal_status=saved_cal;
-  keyl("CAL");expect_view(V_CAL_SETUP,-1);keyl("MODE");expect("SOL mode can be selected",!U.solt_mode);keyl("MODE");expect("SOLT mode can be selected",U.solt_mode);keyl("MENU");expect_view(V_TX,-1);
-  keyl("CAL");keyl("START");expect_view(V_CAL_STEP,-1);keyl("BACK");expect_view(V_CAL_SETUP,-1);keyl("MENU");expect_view(V_TX,-1);
-  keyl("CAL");keyl("START");push();push();push();push();expect_view(V_CAL_DONE,-1);keyl("S21");expect_view(V_TX,-1);
+  keyl("CAL");expect_view(V_TX_SLOT,-1);U.sel=SAVEAREA_MAX+1;push();expect_view(V_CAL_SETUP,-1);keyl("MODE");expect("SOL mode can be selected",!U.solt_mode);keyl("MODE");expect("SOLT mode can be selected",U.solt_mode);keyl("MENU");expect_view(V_TX,-1);
+  keyl("CAL");U.sel=SAVEAREA_MAX+1;push();keyl("START");expect_view(V_CAL_STEP,-1);keyl("BACK");expect_view(V_CAL_SETUP,-1);keyl("MENU");expect_view(V_TX,-1);
+  keyl("CAL");U.sel=SAVEAREA_MAX+1;push();keyl("START");push();push();push();push();expect_view(V_CAL_DONE,-1);keyl("S21");expect_view(V_TX,-1);
   dt_go(V_ADV,A_LANG);push();expect("Chinese selected",dt_lang==1&&(config._vna_mode&DT_FLAG_LANG_ZH));expect("translation present",strcmp(dt_tr("S21 SETTINGS"),"S21 SETTINGS")!=0);
   expect("OPEN standard has distinct contextual translation",strcmp(dt_tr("OPEN standard"),"OPEN standard")!=0&&strcmp(dt_tr("OPEN standard"),dt_tr("OPEN"))!=0);
   dt_lang=0;memset(&U,0,sizeof U);dt_ui_start();expect("language restored after UI state reset",dt_lang==1);
   dt_go(V_ADV,A_TX);dt_select();loop_once();shot("s21_chinese");expect("Chinese display list",!dt_gfx_overflow());
   keyl("SET");shot("s21_settings_chinese");expect("Chinese settings display list",!dt_gfx_overflow());keyl("BACK");
-  keyl("CAL");shot("solt_setup_chinese");keyl("START");push();push();push();shot("solt_thru_chinese");keyl("BACK");keyl("MENU");expect_view(V_TX,-1);
+  keyl("CAL");U.sel=SAVEAREA_MAX+1;push();shot("solt_setup_chinese");keyl("START");push();push();push();shot("solt_thru_chinese");keyl("BACK");keyl("MENU");expect_view(V_TX,-1);
   printf("H4 SOLT/S21 UI: %d failures\n",fails);if(!fails)puts("ALL PASSED");return fails!=0;
 #elif defined(DT_FV2)
   return dt_sim_fv2();

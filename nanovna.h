@@ -356,6 +356,8 @@ bool dt_h4_solt_collect(unsigned type);
 bool dt_h4_solt_finish(void);
 bool dt_h4_tx_ready(void);
 void dt_h4_tx_invalidate(void);
+void dt_h4_tx_average(unsigned n);
+void dt_h4_tx_run(bool run);
 #endif
 
 #define ETERM_ED 0 /* error term directivity */

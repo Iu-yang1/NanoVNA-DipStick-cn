@@ -129,6 +129,9 @@ static uint16_t p_sweep = 0;
 #ifdef DT_H4_SOLT
 #include "vna_modules/dt_h4_solt_store.h"
 static bool dt_h4_sweep_fresh;
+static uint8_t dt_h4_average=1;
+void dt_h4_tx_average(unsigned n){dt_h4_average=n;}
+void dt_h4_tx_run(bool run){if(run)sweep_mode|=SWEEP_ENABLE;else sweep_mode&=~(SWEEP_ENABLE|SWEEP_ONCE);}
 bool dt_h4_tx_ready(void) { return dt_h4_sweep_fresh; }
 void dt_h4_tx_invalidate(void){dt_h4_sweep_fresh=false;p_sweep=0;}
 static void dt_h4_correct_at(freq_t f, float data[4], bool tx);
@@ -1135,6 +1138,14 @@ extern uint16_t timings[16];
 #define DSP_START(delay) {ready_time = chVTGetSystemTimeX() + delay; wait_count = config._bandwidth+2;}
 #define DSP_WAIT         while (wait_count) {__WFI();}
 #define RESET_SWEEP      {p_sweep = 0;}
+#ifdef DT_H4_SOLT
+static void dt_h4_sample(float *data,bool live){
+  (*sample_func)(data);
+  unsigned n=live?dt_h4_average:1;
+  for(unsigned i=1;i<n;i++){float z[2];DSP_START(0);DSP_WAIT;(*sample_func)(z);data[0]+=z[0];data[1]+=z[1];}
+  if(n>1){data[0]/=n;data[1]/=n;}
+}
+#endif
 
 #define SWEEP_CH0_MEASURE           (1<< 0)
 #define SWEEP_CH1_MEASURE           (1<< 1)
@@ -1241,7 +1252,11 @@ static bool sweep(bool break_on_operation, uint16_t mask)
       // Place some code thats need execute while delay
       //================================================
       DSP_WAIT;
+      #ifdef DT_H4_SOLT
+      dt_h4_sample(&data[0],break_on_operation);
+#else
       (*sample_func)(&data[0]);             // calculate reflection coefficient
+#endif
       if (!packed && (mask & SWEEP_APPLY_CALIBRATION))   // Apply calibration
         apply_CH0_error_term(data, c_data);
     }
@@ -1256,7 +1271,11 @@ static bool sweep(bool break_on_operation, uint16_t mask)
       // Place some code thats need execute while delay
       //================================================
       DSP_WAIT;
+      #ifdef DT_H4_SOLT
+      dt_h4_sample(&data[2],break_on_operation);
+#else
       (*sample_func)(&data[2]);              // Measure transmission coefficient
+#endif
       if (!packed && (mask & SWEEP_APPLY_CALIBRATION))    // Apply calibration
         apply_CH1_error_term(data, c_data);
     }
