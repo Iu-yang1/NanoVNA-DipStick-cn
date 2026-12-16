@@ -590,10 +590,14 @@ static void dt_build_model(void) {
 #ifdef DT_FV2
     if (dt_owner[0]) M.owner = dt_owner;
 #endif
+#ifdef DT_H4_SOLT
+    M.note = !any_cal ? "One SOLT for S11 and S21. Prepare OPEN, SHORT, LOAD and THRU." : dt_menu_notes[U.sel < M_COUNT ? U.sel : 0];
+#else
     M.note = !any_cal ? (dt_any_cal_slot() >= 0
                           ? "Starter calibrations let you measure now, roughly. Calibrate with your kit for real accuracy: about a minute per range."
                           : "No calibration saved yet. Start with Calibrate: it takes about a minute and you only do it once.")
                       : dt_menu_notes[U.sel < M_COUNT ? U.sel : 0];
+#endif
     dt_set_keys("BACK", "UP", "DOWN", "OPEN");
     break;
   }
@@ -1165,7 +1169,7 @@ bool dt_ui_draw(uint16_t redraw) {
 // Built-in starter calibrations: a range with no calibration at all gets one in
 // its preset slot (only if that slot is free). Calibrating the range replaces it.
 //------------------------------------------------------------------------------
-#ifndef DT_V2
+#if !defined(DT_V2) && !defined(DT_H4_SOLT)
 #include "dt_starter.c"
 
 static void dt_install_starters(void) {
@@ -1214,8 +1218,8 @@ void dt_ui_start(void) {
   }
   // Nothing calibrated at all: starter calibrations from the card, if there are any
   if (dt_any_cal_slot() < 0) { int n = dt_sd_restore(DT_CAL_FROM_SD); DT_LOG("sd starter %d", n); (void)n; }
-#ifndef DT_V2
-  // Ranges still with nothing: the built-in starter calibrations
+#if !defined(DT_V2) && !defined(DT_H4_SOLT)
+  // Lite retains its original approximate starter calibrations.
   dt_install_starters();
 #endif
   dt_ui_enter();

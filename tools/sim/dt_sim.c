@@ -738,6 +738,7 @@ static int dt_sim_fv2(void) {
 int main(int argc, char **argv) {
 #if defined(DT_H4_SOLT)
   dt_ui_start();loop_once();
+  expect("fresh H4 does not create legacy starter records",dt_any_cal_slot()<0&&!(cal_status&CALSTAT_APPLY));
   expect_view(V_MENU,-1);dt_build_model();
   expect("H4 main menu has explicit S21 entry",M.n_items==M_COUNT&&M_COUNT==10&&!strcmp(M.items[M_TX].label,"S21 Transmission"));
   expect("S21 main menu row fully above soft keys",DT_STATUS_H+(M_TX+1)*DT_MENU_ROW_H<=DT_KEYS_Y);

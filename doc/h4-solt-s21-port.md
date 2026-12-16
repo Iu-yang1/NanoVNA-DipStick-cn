@@ -27,3 +27,5 @@ H4 creates new calibrations only through ordered OPEN/SHORT/LOAD/THRU, in the po
 The shared interpolation selector is also tested for exact knots, both sides of harmonic transitions, an unsampled harmonic regime and endpoint clamping. Legacy SOL no longer applies invented S21 tracking; stored native legacy THRU is still readable. The independent complex-double regression spans 1,000 forward-model cases, both response modes. Calibration slot verification failure disables the failed calibration rather than reporting it as active.
 
 The record assembly and standard validity function is shared by the firmware and simulator, so duplicate-standard and THRU fault injection runs the same packing/validation implementation as physical acquisition (the ADC itself remains a simulator substitute).
+
+Blank H4 installations no longer auto-write the historical approximate SOL starter records; users perform a real four-standard calibration. Existing legacy slots and imported backups remain readable, and NanoVNA-H Lite keeps its original starter behavior.
