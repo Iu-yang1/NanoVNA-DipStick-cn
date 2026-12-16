@@ -4,6 +4,10 @@
  */
 #include <string.h>
 #include "dt_gfx.h"
+#ifdef DT_H4_SOLT
+#include "dt_i18n.h"
+#include "dt_fonts_zh.h"
+#endif
 
 #define DT_MAX_PRIMS   150
 #define DT_MAX_POINTS  1200                     // Smith chart: grid circles plus a 101-point trace
@@ -159,6 +163,9 @@ static const dt_glyph_t *glyph(const dt_font_t *f, uint8_t ch) {
 static int text_width_px(const dt_font_t *f, const char *s) {
   int w = 0;
   for (; *s; s++) {
+#ifdef DT_H4_SOLT
+    unsigned i=dt_zh_index(s);if(i<DT_ZH_CHARS){w+=dt_zf_16.g[i].adv;s++;continue;}
+#endif
     const dt_glyph_t *g = glyph(f, (uint8_t)*s);
     if (g) w += g->adv;
   }
@@ -167,11 +174,17 @@ static int text_width_px(const dt_font_t *f, const char *s) {
 
 // In layout pixels, rounded up, so anything laid out beside the text clears it
 int dt_text_width(const dt_font_t *f, const char *s) {
+ #ifdef DT_H4_SOLT
+  s=dt_tr(s);
+#endif
   return (text_width_px(f, s) * 2 + DT_SCALE2 - 1) / DT_SCALE2;
 }
 
 void dt_text(int x, int y, const dt_font_t *f, dt_color_t c, int align, const char *s) {
   if (!s || !*s) return;
+#ifdef DT_H4_SOLT
+  s=dt_tr(s);
+#endif
   int w = text_width_px(f, s);
   x = DT_PX(x);
   if (align == DT_CENTER) x -= w / 2;
@@ -263,6 +276,17 @@ static void draw_glyph(int gx, int gy, const dt_font_t *f, const dt_glyph_t *g, 
 static void draw_text(const dt_prim_t *p) {
   int x = p->x;
   for (const char *s = p->u.t.s; *s; s++) {
+#ifdef DT_H4_SOLT
+    unsigned i=dt_zh_index(s);
+    if(i<DT_ZH_CHARS){
+      const dt_zglyph_t *z=&dt_zf_16.g[i];
+      int gy=p->y+((int)p->u.t.f->height-z->h)/2,gx=x+z->xo;
+      unsigned stride=(z->w+7)/8;
+      for(unsigned r=0;r<z->h;r++)for(unsigned c=0;c<z->w;c++)
+        if(dt_zf_16.bits[z->off+r*stride+c/8]&(0x80u>>(c&7)))put(gx+c,gy+r,p->c);
+      x+=z->adv;s++;continue;
+    }
+#endif
     const dt_glyph_t *g = glyph(p->u.t.f, (uint8_t)*s);
     if (!g) continue;
     draw_glyph(x + g->xo, p->y + g->yo, p->u.t.f, g, p->c);

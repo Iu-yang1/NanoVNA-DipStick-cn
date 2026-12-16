@@ -198,8 +198,27 @@ static void highlight(int y, int h, dt_color_t bar) {
   dt_rect(0, y, 6, h - 1, bar);
 }
 
+#ifdef DT_H4_SOLT
+#include "dt_i18n.h"
+#include "dt_fonts_zh.h"
+// Wrap encoded CJK strings on glyph boundaries, not byte boundaries.
+static int zh_wrap(int x,int y,int w,const dt_font_t *f,dt_color_t c,const char *s,int line_h,int draw){
+  int n=0;char line[64];
+  while(*s){unsigned k=0;while(s[k]&&k<61){unsigned step=dt_zh_index(s+k)<DT_ZH_CHARS?2:1;
+    memcpy(line,s,k+step);line[k+step]=0;
+    if(k&&dt_text_width(f,line)>w)break;
+    k+=step;
+  }
+  memcpy(line,s,k);line[k]=0;if(draw)dt_text(x,y+n*line_h,f,c,DT_LEFT,dt_strdup(line));n++;s+=k;
+  }
+  return n;
+}
+#endif
 // Word-wrapped text, returns the height used
 static int wrap(int x, int y, int w, const dt_font_t *f, dt_color_t c, const char *s, int line_h) {
+#ifdef DT_H4_SOLT
+  const char *zh=dt_tr(s);if(zh!=s)return zh_wrap(x,y,w,f,c,zh,line_h,1)*line_h;
+#endif
   char line[64];
   int lines = 0;
   while (*s) {
@@ -228,6 +247,9 @@ static int wrap(int x, int y, int w, const dt_font_t *f, dt_color_t c, const cha
 
 // Number of lines wrap() would use
 static int wrap_lines(int w, const dt_font_t *f, const char *s) {
+#ifdef DT_H4_SOLT
+  const char *zh=dt_tr(s);if(zh!=s)return zh_wrap(0,0,w,f,0,zh,1,0);
+#endif
   char line[64];
   int lines = 0;
   while (*s) {
@@ -999,7 +1021,7 @@ static void tx_draw_curve(const dt_model_t *m,const float *a,float lo,float hi,d
   }
   if(n>=2)dt_polyline(dt_pts,n,2,color);
 }
-static void tx_fmt(char *b,float v,unsigned decimals){if(!tx_finite(v))strcpy(b,"--");else dt_fmt_fixed(b,v,decimals);}
+static void tx_fmt(char *b,float v,unsigned decimals){if(!tx_finite(v))strcpy(b,"--");else if(fabsf(v)>4e7f)strcpy(b,"OVR");else dt_fmt_fixed(b,v,decimals);}
 static void build_tx(const dt_model_t *m){
   char b[48],v[24],*p;
   dt_text(12,28,&dt_font_bodyb,T->accent_text,DT_LEFT,m->tx_label);

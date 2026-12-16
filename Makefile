@@ -171,7 +171,7 @@ CSRC = $(STARTUPSRC) \
 # DipStick Lite (F072) has no SD card (FatFs) and no smooth fonts: its text uses the stock fonts
 # and the Chinese glyphs in vna_modules/dtl_cjk.c. The H4 (F303) keeps all of them.
 ifeq ($(TARGET),F303)
-CSRC += FatFs/ff.c FatFs/ffunicode.c
+CSRC += FatFs/ff.c FatFs/ffunicode.c vna_modules/dt_i18n.c vna_modules/dt_fonts_zh.c
 else
 CSRC := $(filter-out vna_modules/dt_gfx.c vna_modules/dt_screens.c,$(CSRC))
 CSRC += vna_modules/dtl_cjk.c

@@ -1344,7 +1344,7 @@ bool dt_h4_solt_collect(unsigned type){
   if((cal_status&required)!=required)return false;
   // Invalidate downstream standards on a re-measurement.
   cal_status &= ~(flag | (type==CAL_OPEN?(CALSTAT_SHORT|CALSTAT_LOAD|CALSTAT_THRU):type==CAL_SHORT?(CALSTAT_LOAD|CALSTAT_THRU):type==CAL_LOAD?CALSTAT_THRU:0));
-  uint8_t bw=config._bandwidth;if(bw<BANDWIDTH_100)config._bandwidth=BANDWIDTH_100;
+  uint16_t bw=config._bandwidth;if(bw<BANDWIDTH_100)config._bandwidth=BANDWIDTH_100;
   bool complete=sweep(false,SWEEP_CH0_MEASURE|SWEEP_CH1_MEASURE);
   config._bandwidth=bw;if(!complete)return false;
   for(unsigned k=0;k<DT_H4_SOL_POINTS;k++){
@@ -2209,12 +2209,22 @@ VNA_SHELL_FUNCTION(cmd_cal)
       cal_done();
       return;
     case 6:
+#ifdef DT_H4_SOLT
+      if ((cal_status&CALSTAT_H4_SOLT) && ((cal_status&15)!=15 || cal_sweep_points!=DT_H4_SOL_POINTS)) return;
+      dt_h4_tx_invalidate();
+#endif
       cal_status |= CALSTAT_APPLY;
       return;
     case 7:
+#ifdef DT_H4_SOLT
+      dt_h4_tx_invalidate();
+#endif
       cal_status &= ~CALSTAT_APPLY;
       return;
     case 8:
+#ifdef DT_H4_SOLT
+      dt_h4_tx_invalidate();
+#endif
       cal_status = 0;
       return;
     default:

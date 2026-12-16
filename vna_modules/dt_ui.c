@@ -12,6 +12,8 @@
 #include "dt_screens.h"
 #ifdef DT_H4_SOLT
 #include "dt_transmission.h"
+#include "dt_i18n.h"
+#define DT_FLAG_LANG_ZH 0x8000u
 #include "dt_h4_solt_store.h"
 #endif
 
@@ -86,7 +88,7 @@ static const struct { const char *name; freq_t f; } dt_loss_tbl[] = {
 enum { M_CHECK, M_MULTI, M_TUNE, M_SWR, M_CABLE, M_SAVED, M_CAL, M_ADV, M_SETTINGS, M_COUNT };
 enum { A_SMITH, A_RX, A_COAXT,
 #ifdef DT_H4_SOLT
-A_TX,
+A_TX,A_LANG,
 #endif
 A_COUNT };   // the SWR Chart is on the main menu: an SWR curve is a beginner's view too
 #define DT_VERSION "DT-1.16"      // shown on the About screen (H4 and V2 builds)
@@ -449,7 +451,7 @@ static const char *const dt_adv_notes[] = {
   "Resistance and reactance across the band, with a marker.",
   "A cable's impedance (Z0) from open and shorted readings, and its VF if you know the length.",
 #ifdef DT_H4_SOLT
-  "Forward S21: loss, phase, delay, filter bandwidth and two markers.",
+  "Forward S21: loss, phase, delay, filter bandwidth and two markers." , "Choose the display language."
 #endif
 };
 _Static_assert(sizeof dt_adv_notes / sizeof dt_adv_notes[0] == A_COUNT, "one note per Advanced entry");
@@ -549,7 +551,7 @@ static void dt_build_model(void) {
   case V_ADV: {
     static const char *const labels[A_COUNT] = {"Smith Chart", "R + jX Chart", "Coax Test"
 #ifdef DT_H4_SOLT
-      , "S21 Transmission"
+      , "S21 Transmission", "Language"
 #endif
     };
     M.screen = DT_SCR_MENU; M.title = "ADVANCED"; M.numbered = 1;
@@ -559,6 +561,7 @@ static void dt_build_model(void) {
     M.items[A_COAXT].value = "Z0, VF";
 #ifdef DT_H4_SOLT
     M.items[A_TX].value = "S11 / S21";
+    M.items[A_LANG].value = dt_lang?"Chinese":"English";
 #endif
     M.n_items = A_COUNT;
     M.note = dt_adv_notes[U.sel < A_COUNT ? U.sel : 0];
@@ -791,7 +794,7 @@ static void dt_build_model(void) {
     M.screen=DT_SCR_TX;M.title="S21 TRANSMISSION";M.cal=-1;M.f0=frequency0;M.f1=frequency1;
     M.tx_label=labels[U.tx_format];M.tx_format=U.tx_format;M.tx_active=U.tx_marker;
     bool calibrated=(cal_status&(CALSTAT_H4_SOLT|CALSTAT_APPLY|15))==(CALSTAT_H4_SOLT|CALSTAT_APPLY|15)&&frequency0>=cal_frequency0&&frequency1<=cal_frequency1;
-    M.tx_status=calibrated?"SOLT":(cal_status&CALSTAT_APPLY)?"SOL / LEGACY":"RAW / NO CAL";
+    M.tx_status=calibrated?"SOLT":(cal_status&CALSTAT_APPLY)?((cal_status&CALSTAT_H4_SOLT)?"SOLT PARTIAL":"SOL / LEGACY"):"RAW / NO CAL";
     M.tx_overlay=U.tx_overlay&&U.tx_format==TX_DB;M.tx_norm=U.tx_norm;
     if(U.tx_lo!=frequency0||U.tx_hi!=frequency1){U.tx_lo=frequency0;U.tx_hi=frequency1;U.tx_norm=0;U.tx_ref=0;U.tx_mk[0]=0;U.tx_mk[1]=sweep_points-1;M.tx_norm=0;}
     M.tx_bw=M.tx_q=M.tx_ripple=M.tx_reject=NAN;
@@ -824,12 +827,12 @@ static void dt_build_model(void) {
     static char delay[24],drop[12],ap[8];
     {char *p=dt_fmt_fixed(delay,electrical_delayS21*1e9f,0);dt_cat(p," ns");p=dt_fmt_uint(drop,U.tx_drop?U.tx_drop:3);dt_cat(p," dB");dt_fmt_uint(ap,1u<<(U.tx_aperture&3));}
     M.screen=DT_SCR_LIST;M.title="S21 SETTINGS";M.n_items=8;
-    M.items[0]=(dt_item_t){"S11 overlay",U.tx_overlay?"ON":"OFF"};
-    M.items[1]=(dt_item_t){"Reference at marker",U.tx_norm?"ON":"OFF"};
-    M.items[2]=(dt_item_t){"Delay aperture",ap};M.items[3]=(dt_item_t){"Bandwidth drop",drop};
-    M.items[4]=(dt_item_t){"Electrical delay +",delay};M.items[5]=(dt_item_t){"Electrical delay -",delay};
-    M.items[6]=(dt_item_t){"Forward response",(cal_status&CALSTAT_ENHANCED_RESPONSE)?"ENHANCED":"NORMAL"};
-    M.items[7]=(dt_item_t){"Band",dt_band>=0?dt_bands[dt_band].name:"--"};
+    M.items[0]=(dt_item_t){.label="S11 overlay",.value=U.tx_overlay?"ON":"OFF"};
+    M.items[1]=(dt_item_t){.label="Reference at marker",.value=U.tx_norm?"ON":"OFF"};
+    M.items[2]=(dt_item_t){.label="Delay aperture",.value=ap};M.items[3]=(dt_item_t){.label="Bandwidth drop",.value=drop};
+    M.items[4]=(dt_item_t){.label="Electrical delay +",.value=delay};M.items[5]=(dt_item_t){.label="Electrical delay -",.value=delay};
+    M.items[6]=(dt_item_t){.label="Forward response",.value=(cal_status&CALSTAT_ENHANCED_RESPONSE)?"ENHANCED":"NORMAL"};
+    M.items[7]=(dt_item_t){.label="Band",.value=dt_band>=0?dt_bands[dt_band].name:"--"};
     M.note="Select to change. Band steps to next preset. Electrical delay step: 1 ns.";
     dt_set_keys("BACK","UP","DOWN","CHANGE");break;
   }
@@ -1099,7 +1102,7 @@ void dt_ui_enter(void) {
 void dt_ui_start(void) {
   DT_LOG("dt start flags %x band %d", DT_CFG_FLAGS, DT_CFG_BAND);
 #ifdef DT_H4_SOLT
-  U.solt_mode=1;U.tx_drop=3;
+  U.solt_mode=1;U.tx_drop=3;dt_lang=(config._vna_mode&DT_FLAG_LANG_ZH)!=0;
 #endif
   dt_itu_apply(dt_itu_load());                     // band edges + MODE table for the saved region
   // Once: bring over calibrations from the stock layout (factory or DipStick 0.6)
@@ -1549,7 +1552,11 @@ static void dt_back(void) {
     case V_MULTI:     dt_go(V_MENU, M_MULTI); break;
     case V_GROUPS:    dt_go(dt_band >= 0 ? V_CHECK : V_MENU, 0); break;
     case V_BANDS:     dt_go(V_GROUPS, U.group); break;
-    case V_CAL_SETUP: dt_go(V_MENU, M_CAL); break;
+    case V_CAL_SETUP:
+#ifdef DT_H4_SOLT
+      if(U.tx_return){U.tx_return=0;dt_go(V_TX,0);break;}
+#endif
+      dt_go(V_MENU, M_CAL); break;
     case V_CAL_STEP:
 #ifdef DT_H4_SOLT
       if(U.solt_mode){cal_status=0;set_sweep_points(SWEEP_POINTS_MAX);if(dt_band>=0)dt_select_band(dt_band);else {int slot=dt_any_cal_slot();if(slot>=0)load_properties(slot);}}
@@ -1878,6 +1885,7 @@ static void dt_select(void) {
   case V_ADV:
 #ifdef DT_H4_SOLT
     if(U.sel==A_TX){dt_tx_open();break;}
+    if(U.sel==A_LANG){config._vna_mode^=DT_FLAG_LANG_ZH;dt_lang=(config._vna_mode&DT_FLAG_LANG_ZH)!=0;dt_save_config();U.dirty=true;break;}
 #endif
     if (U.sel == A_COAXT) { U.cx_step = 0; U.cx_err = 0; if (!U.cx_lstep) U.cx_lstep = 1; dt_go(V_COAXT, 0); }
     else if (U.sel < A_COAXT) { U.chart_adv = 1; dt_chart_open(DT_CHART_SMITH + U.sel - A_SMITH); }
@@ -2070,7 +2078,7 @@ static void dt_key(int k) {
       dt_go(V_MENU, M_CHECK);
     }
     if (k == 1) dt_cal_begin(U.cal_range);
-    if (k == 2) dt_open_check();
+    if (k == 2) dt_select();
     break;
   case V_ABOUT:
     dt_back();
@@ -2102,11 +2110,15 @@ static void dt_key(int k) {
     if(k==1){U.tx_format=(U.tx_format+1)%TX_FORMATS;U.dirty=true;}
     if(k==2){U.tx_marker^=1;U.dirty=true;}
     if(k==3)dt_go(V_TX_OPTIONS,0);
-    if(k==4){U.solt_mode=1;U.tx_return=1;int sel=0;for(int i=0;i<DT_CAL_PRESETS;i++)if(frequency0>=dt_cal_ranges[i].lo&&frequency1<=dt_cal_ranges[i].hi){sel=i;break;}dt_go(V_CAL_SETUP,sel);}
+    if(k==4){U.solt_mode=1;U.tx_return=1;int sel=dt_band>=0?DT_CAL_PRESETS:0;for(int i=0;i<DT_CAL_PRESETS;i++)if(frequency0>=dt_cal_ranges[i].lo&&frequency1<=dt_cal_ranges[i].hi){sel=i;break;}dt_go(V_CAL_SETUP,sel);}
     break;
   case V_CAL_SETUP:
     if(k==4){U.solt_mode^=1;U.dirty=true;break;}
-    if(k==0)dt_back();if(k==1)dt_move(-1);if(k==2)dt_move(1);if(k==3)dt_select();break;
+    if(k==0)dt_back();
+    if(k==1)dt_move(-1);
+    if(k==2)dt_move(1);
+    if(k==3)dt_select();
+    break;
   #endif
   case V_CHART:
     if (k == 0) dt_back();
