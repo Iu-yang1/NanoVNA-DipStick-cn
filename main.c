@@ -126,6 +126,12 @@ static void transform_domain(uint16_t ch_mask);
 uint8_t sweep_mode = SWEEP_ENABLE;
 // current sweep point (used for continue sweep if user break)
 static uint16_t p_sweep = 0;
+#ifdef DT_H4_SOLT
+#include "vna_modules/dt_h4_solt_store.h"
+static bool dt_h4_sweep_fresh;
+bool dt_h4_tx_ready(void) { return dt_h4_sweep_fresh; }
+static void dt_h4_correct_at(freq_t f, float data[4], bool tx);
+#endif
 // Sweep measured data
 float measured[2][SWEEP_POINTS_MAX][2];
 
@@ -1196,6 +1202,14 @@ static bool sweep(bool break_on_operation, uint16_t mask)
     return false;
   float data[4];
   float c_data[CAL_TYPE_COUNT][2];
+#ifdef DT_H4_SOLT
+  dt_h4_sweep_fresh = false;
+  const bool packed = (mask & SWEEP_APPLY_CALIBRATION) && (cal_status & CALSTAT_H4_SOLT);
+  // Enhanced forward correction needs the raw reflection of this same frequency.
+  if (packed && (mask & SWEEP_CH1_MEASURE)) mask |= SWEEP_CH0_MEASURE;
+#else
+  const bool packed = false;
+#endif
   // Blink LED while scanning
   palClearPad(GPIOC, GPIOC_LED);
   int delay = 0;
@@ -1220,14 +1234,14 @@ static bool sweep(bool break_on_operation, uint16_t mask)
       DSP_START(delay+st_delay);
       delay = DELAY_CHANNEL_CHANGE;
       // Get calibration data
-      if (mask & SWEEP_APPLY_CALIBRATION)
+      if (!packed && (mask & SWEEP_APPLY_CALIBRATION))
         cal_interpolate(interpolation_idx, frequency, c_data);
       //================================================
       // Place some code thats need execute while delay
       //================================================
       DSP_WAIT;
       (*sample_func)(&data[0]);             // calculate reflection coefficient
-      if (mask & SWEEP_APPLY_CALIBRATION)   // Apply calibration
+      if (!packed && (mask & SWEEP_APPLY_CALIBRATION))   // Apply calibration
         apply_CH0_error_term(data, c_data);
     }
     // CH1:TRANSMISSION, reset and begin measure
@@ -1235,16 +1249,19 @@ static bool sweep(bool break_on_operation, uint16_t mask)
       tlv320aic3204_select(1);
       DSP_START(delay+st_delay);
       // Get calibration data, only if not do this in 0 channel wait
-      if ((mask & SWEEP_APPLY_CALIBRATION) && !(mask & SWEEP_CH0_MEASURE))
+      if (!packed && (mask & SWEEP_APPLY_CALIBRATION) && !(mask & SWEEP_CH0_MEASURE))
         cal_interpolate(interpolation_idx, frequency, c_data);
       //================================================
       // Place some code thats need execute while delay
       //================================================
       DSP_WAIT;
       (*sample_func)(&data[2]);              // Measure transmission coefficient
-      if (mask & SWEEP_APPLY_CALIBRATION)    // Apply calibration
+      if (!packed && (mask & SWEEP_APPLY_CALIBRATION))    // Apply calibration
         apply_CH1_error_term(data, c_data);
     }
+#ifdef DT_H4_SOLT
+    if (packed && (mask & SWEEP_CH0_MEASURE)) dt_h4_correct_at(frequency,data,(mask & SWEEP_CH1_MEASURE)!=0);
+#endif
 #ifdef __VNA_Z_RENORMALIZATION__
     if (mask & SWEEP_USE_RENORMALIZATION)
       apply_renormalization(data, mask);
@@ -1281,8 +1298,72 @@ static bool sweep(bool break_on_operation, uint16_t mask)
 //  STOP_PROFILE;
   // blink LED while scanning
   palSetPad(GPIOC, GPIOC_LED);
+  #ifdef DT_H4_SOLT
+  dt_h4_sweep_fresh = break_on_operation && p_sweep == sweep_points && (mask & 3) == 3;
+  #endif
   return p_sweep == sweep_points;
 }
+
+#ifdef DT_H4_SOLT
+_Static_assert(SWEEP_POINTS_MAX==DT_H4_RECORD_COLS && CAL_TYPE_COUNT==DT_H4_RECORD_ROWS && DT_H4_CAL_POINTS==DT_H4_SOL_POINTS,"packed calibration geometry");
+static freq_t dt_h4_cal_freq(unsigned i){
+  return cal_frequency0+((uint64_t)(cal_frequency1-cal_frequency0)*i+(DT_H4_SOL_POINTS-1)/2)/(DT_H4_SOL_POINTS-1);
+}
+static void dt_h4_correct_at(freq_t f,float data[4],bool tx){
+  unsigned i=0,j=0;float t=0;
+  if(f>=cal_frequency1)i=j=DT_H4_SOL_POINTS-1;
+  else if(f>cal_frequency0){
+    i=(uint64_t)(f-cal_frequency0)*(DT_H4_SOL_POINTS-1)/(cal_frequency1-cal_frequency0);
+    j=i+1;
+    unsigned h=si5351_get_harmonic_lvl(f);
+    if(si5351_get_harmonic_lvl(dt_h4_cal_freq(i))!=h){
+      i=j; if(j+1<DT_H4_SOL_POINTS && si5351_get_harmonic_lvl(dt_h4_cal_freq(j+1))==h)j++;
+    }else if(si5351_get_harmonic_lvl(dt_h4_cal_freq(j))!=h){
+      j=i; if(i>0 && si5351_get_harmonic_lvl(dt_h4_cal_freq(i-1))==h)i--;
+    }
+    if(i!=j){freq_t a=dt_h4_cal_freq(i),b=dt_h4_cal_freq(j);t=b>a?(float)((int64_t)f-a)/(b-a):0;}
+  }
+  dt_solt_point p=dt_h4_point(cal_data,i,j,t);
+  dt_cpx a=dt_c(data[0],data[1]);
+  if(tx){dt_cpx b=dt_c(data[2],data[3]);dt_solt_correct(&p,1,(cal_status&CALSTAT_ENHANCED_RESPONSE)!=0,&a,&b);data[2]=b.re;data[3]=b.im;}
+  else a=dt_solt_reflection(&p,a);
+  data[0]=a.re;data[1]=a.im;
+}
+void dt_h4_solt_begin(void){
+  set_sweep_points(DT_H4_SOL_POINTS);
+  cal_frequency0=frequency0;cal_frequency1=frequency1;cal_sweep_points=DT_H4_SOL_POINTS;
+  cal_power=current_props._power;
+  cal_status=CALSTAT_H4_SOLT;lastsaveid=NO_SAVE_SLOT;
+  memset(cal_data,0,sizeof cal_data);dt_h4_sweep_fresh=false;
+}
+bool dt_h4_solt_collect(unsigned type){
+  if(!(cal_status&CALSTAT_H4_SOLT)||cal_status&CALSTAT_APPLY||sweep_points!=DT_H4_SOL_POINTS||frequency0!=cal_frequency0||frequency1!=cal_frequency1||cal_power!=current_props._power||type>CAL_THRU)return false;
+  unsigned flag=1u<<type;
+  unsigned required=type==CAL_SHORT?CALSTAT_OPEN:type==CAL_LOAD?(CALSTAT_OPEN|CALSTAT_SHORT):type==CAL_THRU?(CALSTAT_OPEN|CALSTAT_SHORT|CALSTAT_LOAD):0;
+  if((cal_status&required)!=required)return false;
+  // Invalidate downstream standards on a re-measurement.
+  cal_status &= ~(flag | (type==CAL_OPEN?(CALSTAT_SHORT|CALSTAT_LOAD|CALSTAT_THRU):type==CAL_SHORT?(CALSTAT_LOAD|CALSTAT_THRU):type==CAL_LOAD?CALSTAT_THRU:0));
+  uint8_t bw=config._bandwidth;if(bw<BANDWIDTH_100)config._bandwidth=BANDWIDTH_100;
+  bool complete=sweep(false,SWEEP_CH0_MEASURE|SWEEP_CH1_MEASURE);
+  config._bandwidth=bw;if(!complete)return false;
+  for(unsigned k=0;k<DT_H4_SOL_POINTS;k++){
+    dt_cpx rx=dt_c(measured[0][k][0],measured[0][k][1]),tx=dt_c(measured[1][k][0],measured[1][k][1]);
+    if(!dt_solt_finite(rx.re)||!dt_solt_finite(rx.im)||(type!=CAL_LOAD&&(!dt_solt_finite(tx.re)||!dt_solt_finite(tx.im))))return false;
+    dt_h4_set(cal_data,type,k,type==CAL_THRU?tx:rx);
+    if(type==CAL_OPEN)dt_h4_set(cal_data,H4_OPEN_TX,k,tx);
+    else if(type==CAL_SHORT)dt_h4_set(cal_data,H4_SHORT_TX,k,tx);
+    else if(type==CAL_THRU)dt_h4_set(cal_data,H4_THRU_RX,k,rx);
+  }
+  cal_status|=flag;return true;
+}
+bool dt_h4_solt_finish(void){
+  if(!(cal_status&CALSTAT_H4_SOLT)||(cal_status&15)!=15||cal_sweep_points!=DT_H4_SOL_POINTS)return false;
+  for(unsigned k=0;k<DT_H4_SOL_POINTS;k++){dt_solt_point p=dt_h4_point(cal_data,k,k,0);if(!dt_h4_point_valid(&p)){cal_status&=~(CALSTAT_THRU|CALSTAT_APPLY);return false;}}
+  cal_status|=CALSTAT_APPLY|CALSTAT_ENHANCED_RESPONSE;
+  set_sweep_points(SWEEP_POINTS_MAX);lastsaveid=NO_SAVE_SLOT;
+  request_to_redraw(REDRAW_BACKUP|REDRAW_CAL_STATUS);return true;
+}
+#endif
 
 #ifdef ENABLED_DUMP_COMMAND
 VNA_SHELL_FUNCTION(cmd_dump)
@@ -1573,6 +1654,9 @@ update_frequencies(void)
   if (sweep_points > SWEEP_POINTS_MAX) { DT_LOG("clamp pts %d", sweep_points); sweep_points = SWEEP_POINTS_MAX; }
   if (sweep_points < SWEEP_POINTS_MIN) sweep_points = SWEEP_POINTS_MIN;
 
+#ifdef DT_H4_SOLT
+  dt_h4_sweep_fresh=false;
+#endif
   set_frequencies(start, stop, sweep_points);
 
   update_marker_index(start, stop, sweep_points);
@@ -1921,6 +2005,10 @@ cal_collect(uint16_t type)
     [CAL_ISOLN]= {CALSTAT_ISOLN, ~(                      CALSTAT_APPLY), CAL_ISOLN, 1},
   };
   if (type >= ARRAY_COUNT(calibration_set)) return;
+#ifdef DT_H4_SOLT
+  // Native shell calibration starts a legacy record, never interprets raw SOLT as error terms.
+  if (cal_status & CALSTAT_H4_SOLT) { cal_status=0; lastsaveid=NO_SAVE_SLOT; }
+#endif
 
   // reset old calibration if frequency range/points not some
   if (needInterpolate(frequency0, frequency1, sweep_points)){
@@ -1987,6 +2075,9 @@ void dt_sweep_now(freq_t lo, freq_t hi, uint16_t points) {
 void
 cal_done(void)
 {
+#ifdef DT_H4_SOLT
+  if(cal_status&CALSTAT_H4_SOLT){if(!(cal_status&CALSTAT_APPLY))dt_h4_solt_finish();return;}
+#endif
   // Set Load/Ed to default if not calculated
   if (!(cal_status & CALSTAT_LOAD))
     eterm_set(ETERM_ED, 0.0, 0.0);

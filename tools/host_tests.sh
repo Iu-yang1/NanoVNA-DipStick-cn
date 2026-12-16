@@ -15,5 +15,6 @@ run() {   # name, extra gcc args...
 run chprintf
 run h4_solt -std=c11
 run h4_transmission -std=c11
+run h4_solt_storage -std=c11
 python3 tools/check_argf.py
 python3 tools/check_argf.py SMITH=1

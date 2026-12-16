@@ -348,6 +348,14 @@ extern float measured[2][SWEEP_POINTS_MAX][2];
 #define CALSTAT_APPLY (1<<8)
 #define CALSTAT_INTERPOLATED (1<<9)
 #define CALSTAT_ENHANCED_RESPONSE (1<<10)
+#ifdef DT_H4_SOLT
+#define CALSTAT_H4_SOLT (1<<11)
+#define DT_H4_CAL_POINTS 143
+void dt_h4_solt_begin(void);
+bool dt_h4_solt_collect(unsigned type);
+bool dt_h4_solt_finish(void);
+bool dt_h4_tx_ready(void);
+#endif
 
 #define ETERM_ED 0 /* error term directivity */
 #define ETERM_ES 1 /* error term source match */

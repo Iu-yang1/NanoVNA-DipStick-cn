@@ -22,6 +22,9 @@
 #include "hal.h"
 #include "nanovna.h"
 #include <string.h>
+#ifdef DT_H4_SOLT
+#include "vna_modules/dt_h4_solt_store.h"
+#endif
 
 _Static_assert(sizeof(properties_t) <= SAVE_PROP_CONFIG_SIZE, "calibration must fit its flash slot");
 
@@ -78,11 +81,17 @@ int caldata_save(uint32_t id) {
     return -1;
 
   // Apply magic word and calculate checksum
+#ifdef DT_H4_SOLT
+  current_props.magic = (cal_status & DT_H4_SOLT_FLAG) ? DT_H4_SOLT_MAGIC : PROPERTIES_MAGIC;
+  if(!dt_h4_record_header(current_props.magic,cal_status,cal_sweep_points,cal_frequency0,cal_frequency1))return -1;
+#else
   current_props.magic = PROPERTIES_MAGIC;
+#endif
   current_props.checksum = checksum(&current_props, sizeof current_props - sizeof current_props.checksum);
 
   // write to flash
   uint16_t *dst = (uint16_t*)calibration_slot_area(id);
+  checksum_ok &= ~(1u<<id);
   flash_program_half_word_buffer(dst, (uint16_t*)&current_props, sizeof(properties_t));
 
   lastsaveid = id;
@@ -105,8 +114,13 @@ const properties_t * get_properties(uint32_t id) {
   // Check crc cache mask (made it only 1 time)
   if (checksum_ok&(1<<id))
     return src;
-  if (src->magic != PROPERTIES_MAGIC || checksum(src, sizeof *src - sizeof src->checksum) != src->checksum)
-    return NULL;
+#ifdef DT_H4_SOLT
+  if ((src->magic != PROPERTIES_MAGIC && src->magic != DT_H4_SOLT_MAGIC) ||
+      !dt_h4_record_header(src->magic,src->_cal_status,src->_cal_sweep_points,src->_cal_frequency0,src->_cal_frequency1))return NULL;
+#else
+  if (src->magic != PROPERTIES_MAGIC) return NULL;
+#endif
+  if (checksum(src, sizeof *src - sizeof src->checksum) != src->checksum) return NULL;
   checksum_ok|=1<<id;
   return src;
 }

@@ -1,0 +1,54 @@
+/* GPL-3.0-or-later. H4 versioned, lossless raw forward SOLT record.
+ * Retain the existing 5 x 201 complex-float array and flash slot geometry.
+ * 143 x 7 = 1001 complex points, leaving four unused complex entries.
+ * First five groups retain native LOAD/OPEN/SHORT/THRU/ISOLN offsets
+ * for the calibration wizard's raw-standard checks.
+ */
+#ifndef DT_H4_SOLT_STORE_H
+#define DT_H4_SOLT_STORE_H
+#include "dt_solt_math.h"
+#define DT_H4_SOL_POINTS 143
+#define DT_H4_RECORD_ROWS 5
+#define DT_H4_RECORD_COLS 201
+#define DT_H4_SOLT_FLAG 0x0800u
+#define DT_H4_SOLT_MAGIC 0x534f4c54u
+#define DT_H4_SOLT_REQUIRED 0x010fu
+enum { H4_LOAD, H4_OPEN, H4_SHORT, H4_THRU_TX, H4_OPEN_TX, H4_SHORT_TX, H4_THRU_RX, H4_TERM_COUNT };
+typedef float dt_h4_record[DT_H4_RECORD_ROWS][DT_H4_RECORD_COLS][2];
+_Static_assert(H4_TERM_COUNT * DT_H4_SOL_POINTS <= DT_H4_RECORD_ROWS * DT_H4_RECORD_COLS,"SOLT must fit legacy buffer");
+static inline unsigned dt_h4_index(unsigned term,unsigned k){
+  return term<5 ? term*DT_H4_RECORD_COLS+k :
+    ((term-5)*DT_H4_SOL_POINTS+k)/(DT_H4_RECORD_COLS-DT_H4_SOL_POINTS)*DT_H4_RECORD_COLS+
+    DT_H4_SOL_POINTS+((term-5)*DT_H4_SOL_POINTS+k)%(DT_H4_RECORD_COLS-DT_H4_SOL_POINTS);
+}
+static inline dt_cpx dt_h4_get(const dt_h4_record a,unsigned term,unsigned k){
+  unsigned j=dt_h4_index(term,k);
+  return dt_c(a[j/DT_H4_RECORD_COLS][j%DT_H4_RECORD_COLS][0],a[j/DT_H4_RECORD_COLS][j%DT_H4_RECORD_COLS][1]);
+}
+static inline void dt_h4_set(dt_h4_record a,unsigned term,unsigned k,dt_cpx z){
+  unsigned j=dt_h4_index(term,k);
+  a[j/DT_H4_RECORD_COLS][j%DT_H4_RECORD_COLS][0]=z.re;
+  a[j/DT_H4_RECORD_COLS][j%DT_H4_RECORD_COLS][1]=z.im;
+}
+static inline dt_cpx dt_h4_lerp(const dt_h4_record a,unsigned term,unsigned i,unsigned j,float t){
+  dt_cpx x=dt_h4_get(a,term,i);
+  if(i==j)return x;
+  return dt_add(x,dt_scale(dt_sub(dt_h4_get(a,term,j),x),t));
+}
+static inline dt_solt_point dt_h4_point(const dt_h4_record a,unsigned i,unsigned j,float t){
+  dt_solt_point p={dt_h4_lerp(a,H4_OPEN,i,j,t),dt_h4_lerp(a,H4_SHORT,i,j,t),
+    dt_h4_lerp(a,H4_LOAD,i,j,t),dt_h4_lerp(a,H4_OPEN_TX,i,j,t),dt_h4_lerp(a,H4_SHORT_TX,i,j,t),
+    dt_h4_lerp(a,H4_THRU_RX,i,j,t),dt_h4_lerp(a,H4_THRU_TX,i,j,t)};
+  return p;
+}
+static inline int dt_h4_record_header(uint32_t magic,unsigned status,unsigned n,uint32_t lo,uint32_t hi){
+  if(magic==DT_H4_SOLT_MAGIC)return (status&(DT_H4_SOLT_FLAG|DT_H4_SOLT_REQUIRED))==(DT_H4_SOLT_FLAG|DT_H4_SOLT_REQUIRED)&&n==DT_H4_SOL_POINTS&&lo<hi;
+  return !(status&DT_H4_SOLT_FLAG);
+}
+static inline int dt_h4_point_valid(const dt_solt_point *p){
+  dt_cpx a=p->thru_rx,b=p->thru_tx;
+  dt_solt_correct(p,1,1,&a,&b);
+  return dt_solt_finite(a.re)&&dt_solt_finite(a.im)&&dt_solt_finite(b.re)&&dt_solt_finite(b.im)
+    &&fabsf(b.re-1)<.001f&&fabsf(b.im)<.001f;
+}
+#endif

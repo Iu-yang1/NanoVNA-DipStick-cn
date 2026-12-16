@@ -420,13 +420,21 @@ static int dt_cal_rank(const properties_t *p) {
 static int dt_find_cal_slot(freq_t lo, freq_t hi) {
   int best = -1, best_rank = 0;
   freq_t best_span = 0;
+#ifdef DT_H4_SOLT
+  bool best_solt=false;
+#endif
   for (int id = 0; id < SAVEAREA_MAX; id++) {
     const properties_t *p = get_properties(id);
     if (p == NULL || !(p->_cal_status & CALSTAT_APPLY)) continue;
     if (p->_cal_frequency0 > lo || p->_cal_frequency1 < hi) continue;
     freq_t span = p->_cal_frequency1 - p->_cal_frequency0;
     int rank = dt_cal_rank(p);
+#ifdef DT_H4_SOLT
+    bool solt=(p->_cal_status&0x080f)==0x080f;
+    if(best<0||rank<best_rank||(rank==best_rank&&(solt>best_solt||(solt==best_solt&&span<best_span)))){best=id;best_rank=rank;best_span=span;best_solt=solt;}
+#else
     if (best < 0 || rank < best_rank || (rank == best_rank && span < best_span)) { best = id; best_rank = rank; best_span = span; }
+#endif
   }
   return best;
 }
@@ -706,6 +714,9 @@ static float dt_med7(float *v, int n) {
 int dt_cal_repair(void) { return 0; }
 #else
 int dt_cal_repair(void) {
+#ifdef DT_H4_SOLT
+  if(cal_status&0x0800)return 0; // packed raw data is not native error-term arrays
+#endif
   // One bit per point (from Specter242's pull request #37): 176 bytes of RAM back on the H4
   static uint8_t bad[(SWEEP_POINTS_MAX + 7) / 8];
   #define DT_BAD_GET(idx)    ((bad[(idx) >> 3] >> ((idx) & 7)) & 1)
