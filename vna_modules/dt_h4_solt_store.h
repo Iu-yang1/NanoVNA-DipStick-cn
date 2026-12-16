@@ -68,9 +68,31 @@ static inline uint32_t dt_h4_grid(uint32_t lo,uint32_t hi,unsigned i){
   return lo+((uint64_t)(hi-lo)*i+(DT_H4_SOL_POINTS-1)/2)/(DT_H4_SOL_POINTS-1);
 }
 static inline unsigned dt_h4_grid_left(uint32_t lo,uint32_t hi,uint32_t f){
-  if(f<=lo)return 0;if(f>=hi)return DT_H4_SOL_POINTS-1;
+  if(f<=lo)return 0;
+  if(f>=hi)return DT_H4_SOL_POINTS-1;
   unsigned i=(uint64_t)(f-lo)*(DT_H4_SOL_POINTS-1)/(hi-lo);
   while(i+1<DT_H4_SOL_POINTS&&dt_h4_grid(lo,hi,i+1)<=f)i++;
   return i;
+}
+typedef struct { unsigned i,j; float t; } dt_h4_interp;
+/* Keep the old endpoint-clamping policy. Within range, never mix
+ * measurements from different generator harmonic regimes. */
+static inline int dt_h4_interp_at(uint32_t lo,uint32_t hi,uint32_t f,
+                                   uint32_t (*harmonic)(uint32_t),dt_h4_interp *p){
+  unsigned i=dt_h4_grid_left(lo,hi,f),j=i;
+  float t=0;
+  if(f>lo&&f<hi&&dt_h4_grid(lo,hi,i)!=f&&i+1<DT_H4_SOL_POINTS){
+    j=i+1;unsigned h=harmonic(f);
+    if(harmonic(dt_h4_grid(lo,hi,i))!=h){
+      i=j;
+      if(j+1<DT_H4_SOL_POINTS&&harmonic(dt_h4_grid(lo,hi,j+1))==h)j++;
+    }else if(harmonic(dt_h4_grid(lo,hi,j))!=h){
+      j=i;
+      if(i>0&&harmonic(dt_h4_grid(lo,hi,i-1))==h)i--;
+    }
+    if(harmonic(dt_h4_grid(lo,hi,i))!=h||harmonic(dt_h4_grid(lo,hi,j))!=h)return 0;
+    if(i!=j){uint32_t a=dt_h4_grid(lo,hi,i),b=dt_h4_grid(lo,hi,j);if(b>a)t=(float)((int64_t)f-a)/(b-a);}
+  }
+  *p=(dt_h4_interp){i,j,t};return 1;
 }
 #endif

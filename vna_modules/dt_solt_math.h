@@ -39,10 +39,10 @@ static inline void dt_solt_correct(const dt_solt_point *p,int has_thru,int enhan
   *rx=gamma;
   if(!dt_solt_finite(gamma.re)||!dt_solt_finite(gamma.im)){*tx=dt_nan();return;}
   dt_cpx slope=dt_div(dt_sub(p->short_tx,p->open_tx),dt_sub(p->shorted,p->open));
-  dt_cpx intercept=dt_sub(p->open_tx,dt_mul(slope,p->open));
-  *tx=dt_sub(*tx,dt_add(intercept,dt_mul(slope,raw)));
+  // Equivalent to intercept + slope*raw, in difference form to reduce cancellation.
+  *tx=dt_sub(dt_sub(*tx,p->open_tx),dt_mul(slope,dt_sub(raw,p->open)));
   if(!has_thru)return;
-  dt_cpx ref=dt_sub(p->thru_tx,dt_add(intercept,dt_mul(slope,p->thru_rx)));
+  dt_cpx ref=dt_sub(dt_sub(p->thru_tx,p->open_tx),dt_mul(slope,dt_sub(p->thru_rx,p->open)));
   *tx=dt_div(*tx,ref);
   if(enhanced){
     dt_cpx es=dt_div(dt_sub(dt_sub(p->open,p->load),dt_sub(p->load,p->shorted)),dt_sub(p->open,p->shorted));

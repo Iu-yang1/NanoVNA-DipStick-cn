@@ -1276,8 +1276,11 @@ static bool sweep(bool break_on_operation, uint16_t mask)
 #else
       (*sample_func)(&data[2]);              // Measure transmission coefficient
 #endif
-      if (!packed && (mask & SWEEP_APPLY_CALIBRATION))    // Apply calibration
-        apply_CH1_error_term(data, c_data);
+      if (!packed && (mask & SWEEP_APPLY_CALIBRATION)
+#ifdef DT_H4_SOLT
+          && (cal_status & CALSTAT_ET) // legacy SOL has no measured transmission tracking
+#endif
+      ) apply_CH1_error_term(data, c_data);
     }
 #ifdef DT_H4_SOLT
     if (packed && (mask & SWEEP_CH0_MEASURE)) dt_h4_correct_at(frequency,data,(mask & SWEEP_CH1_MEASURE)!=0);
@@ -1326,27 +1329,12 @@ static bool sweep(bool break_on_operation, uint16_t mask)
 
 #ifdef DT_H4_SOLT
 _Static_assert(SWEEP_POINTS_MAX==DT_H4_RECORD_COLS && CAL_TYPE_COUNT==DT_H4_RECORD_ROWS && DT_H4_CAL_POINTS==DT_H4_SOL_POINTS,"packed calibration geometry");
-DT_HOT static freq_t dt_h4_cal_freq(unsigned i){
-  return dt_h4_grid(cal_frequency0,cal_frequency1,i);
-}
 static void dt_h4_correct_at(freq_t f,float data[4],bool tx){
-  unsigned i=0,j=0;float t=0;
-  if(f>=cal_frequency1)i=j=DT_H4_SOL_POINTS-1;
-  else if(f>cal_frequency0){
-    i=dt_h4_grid_left(cal_frequency0,cal_frequency1,f);
-    j=i;
-    if(dt_h4_cal_freq(i)!=f&&i+1<DT_H4_SOL_POINTS){
-      j=i+1;unsigned h=si5351_get_harmonic_lvl(f);
-      if(si5351_get_harmonic_lvl(dt_h4_cal_freq(i))!=h){
-        i=j; if(j+1<DT_H4_SOL_POINTS && si5351_get_harmonic_lvl(dt_h4_cal_freq(j+1))==h)j++;
-      }else if(si5351_get_harmonic_lvl(dt_h4_cal_freq(j))!=h){
-        j=i; if(i>0 && si5351_get_harmonic_lvl(dt_h4_cal_freq(i-1))==h)i--;
-      }
-      if(si5351_get_harmonic_lvl(dt_h4_cal_freq(i))!=h||si5351_get_harmonic_lvl(dt_h4_cal_freq(j))!=h){data[0]=data[1]=NAN;if(tx)data[2]=data[3]=NAN;return;}
-    }
-    if(i!=j){freq_t a=dt_h4_cal_freq(i),b=dt_h4_cal_freq(j);t=b>a?(float)((int64_t)f-a)/(b-a):0;}
+  dt_h4_interp k;
+  if(!dt_h4_interp_at(cal_frequency0,cal_frequency1,f,si5351_get_harmonic_lvl,&k)){
+    data[0]=data[1]=NAN;if(tx)data[2]=data[3]=NAN;return;
   }
-  dt_solt_point p=dt_h4_point(cal_data,i,j,t);
+  dt_solt_point p=dt_h4_point(cal_data,k.i,k.j,k.t);
   dt_cpx a=dt_c(data[0],data[1]);
   if(tx){dt_cpx b=dt_c(data[2],data[3]);dt_solt_correct(&p,1,(cal_status&CALSTAT_ENHANCED_RESPONSE)!=0,&a,&b);data[2]=b.re;data[3]=b.im;}
   else a=dt_solt_reflection(&p,a);
@@ -2038,7 +2026,7 @@ cal_collect(uint16_t type)
   if (type >= ARRAY_COUNT(calibration_set)) return;
 #ifdef DT_H4_SOLT
   // All new H4 records use the same ordered SOLT transaction as the UI.
-  if(type==CAL_OPEN&&(!(cal_status&CALSTAT_H4_SOLT)||(cal_status&CALSTAT_APPLY)||sweep_points!=DT_H4_SOL_POINTS||needInterpolate(frequency0,frequency1,sweep_points)))dt_h4_solt_begin();
+  if(type==CAL_OPEN&&(!(cal_status&CALSTAT_H4_SOLT)||(cal_status&CALSTAT_APPLY)||sweep_points!=DT_H4_SOL_POINTS||cal_power!=current_props._power||needInterpolate(frequency0,frequency1,sweep_points)))dt_h4_solt_begin();
   if(!dt_h4_solt_collect(type))shell_printf("ERR SOLT: retry OPEN/SHORT/LOAD/THRU in order" VNA_SHELL_NEWLINE_STR);
   return;
 #endif
@@ -2247,7 +2235,7 @@ VNA_SHELL_FUNCTION(cmd_cal)
       return;
     case 6:
 #ifdef DT_H4_SOLT
-      if ((cal_status&CALSTAT_H4_SOLT) && !dt_h4_solt_valid()) {shell_printf("ERR incomplete or invalid SOLT" VNA_SHELL_NEWLINE_STR);return;}
+      if ((cal_status&CALSTAT_H4_SOLT) ? !dt_h4_solt_valid() : ((cal_status&(CALSTAT_ES|CALSTAT_ER))!=(CALSTAT_ES|CALSTAT_ER))) {shell_printf("ERR incomplete or invalid calibration" VNA_SHELL_NEWLINE_STR);return;}
       dt_h4_tx_invalidate();
 #endif
       cal_status |= CALSTAT_APPLY;

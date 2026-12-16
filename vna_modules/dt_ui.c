@@ -845,7 +845,7 @@ static void dt_build_model(void) {
     M.screen=DT_SCR_TX;M.title="S21 TRANSMISSION";M.cal=-1;M.f0=frequency0;M.f1=frequency1;
     M.tx_label=labels[U.tx_format];M.tx_format=U.tx_format;M.tx_active=U.tx_marker;
     bool calibrated=(cal_status&(CALSTAT_H4_SOLT|CALSTAT_APPLY|15))==(CALSTAT_H4_SOLT|CALSTAT_APPLY|15)&&frequency0>=cal_frequency0&&frequency1<=cal_frequency1;
-    M.tx_status=U.tx_raw?"RAW":calibrated?((cal_status&CALSTAT_ENHANCED_RESPONSE)?"SOLT ER":"SOLT"):(cal_status&CALSTAT_APPLY)?((cal_status&CALSTAT_H4_SOLT)?"SOLT PARTIAL":"SOL / LEGACY"):"RAW / NO CAL";
+    M.tx_status=U.tx_raw?"RAW":calibrated?((cal_status&CALSTAT_ENHANCED_RESPONSE)?"SOLT ER":"SOLT"):(cal_status&CALSTAT_APPLY)?((cal_status&CALSTAT_H4_SOLT)?"SOLT PARTIAL":(cal_status&CALSTAT_ET)?"LEGACY THRU":"THRU needed"):"RAW / NO CAL";
     M.tx_overlay=U.tx_overlay&&U.tx_format==TX_DB&&!U.tx_full_norm;M.tx_norm=U.tx_norm||(U.tx_full_norm&&U.tx_format==TX_DB);
     M.tx_reference=dt_tx_has_ref()&&U.tx_ref_mode&&U.tx_format==TX_DB&&!M.tx_overlay&&!U.tx_full_norm;
     M.tx_hold=U.tx_hold;M.tx_points=sweep_points;M.tx_delta_off=U.tx_delta_off;
@@ -1676,7 +1676,11 @@ static void dt_back(void) {
       {cal_status=0;set_sweep_points(SWEEP_POINTS_MAX);if(dt_band>=0)dt_select_band(dt_band);else {int slot=dt_any_cal_slot();if(slot>=0)load_properties(slot);}}
 #endif
       dt_go(V_CAL_SETUP, U.cal_range); break;
-    case V_CAL_DONE:  dt_go(V_MENU, M_CHECK); break;
+    case V_CAL_DONE:
+#ifdef DT_H4_SOLT
+      U.tx_return=U.tx_custom=0;
+#endif
+      dt_go(V_MENU, M_CHECK); break;
     case V_SETTINGS:  dt_go(V_MENU, M_SETTINGS); break;
     case V_ABOUT:     dt_go(V_SETTINGS, S_ABOUT); break;
     case V_SAVED:     dt_go(V_MENU, M_SAVED); break;
@@ -2223,7 +2227,7 @@ static void dt_key(int k) {
   case V_CAL_DONE:
     if (k == 0) {
 #ifdef DT_H4_SOLT
-      U.tx_return=0;
+      U.tx_return=U.tx_custom=0;
 #endif
       dt_go(V_MENU, M_CHECK);
     }

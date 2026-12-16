@@ -35,5 +35,16 @@ int main(void){
     p.shorted=p.open;assert(!dt_solt_finite(dt_solt_reflection(&p,a).re));
     assert(!dt_solt_nonzero(dt_c(3e38f,3e38f)));
   }
-  puts("H4 SOLT: synthetic complex leakage, mismatch, THRU unity, SOL and ER modes passed");
+  /* Independent complex-double forward model: multiple source match angles,
+   * high directivity, varying tracking and non-zero THRU mismatch. */
+  for(int k=0;k<1000;k++){
+    double complex ed=(.02+.68*(k%17)/16.)*cexp(I*.17*k);
+    double complex e=.3*cexp(I*.11*k),r=(.1+.8*(k%23)/22.)*cexp(I*.13*k);
+    double complex l=.04*cexp(I*.19*k),ls=.03*cexp(I*.29*k),tr=.7*cexp(I*.31*k);
+    double complex gr=.15*cexp(I*.23*k),g=.8*cexp(I*.41*k),t=(.001+.4*(k%29)/28.)*cexp(I*.37*k);
+    double complex ro=ed+r/(1.-e),rs=ed-r/(1.+e),rr=ed+r*gr/(1.-e*gr),rd=ed+r*g/(1.-e*g);
+    dt_solt_point p={cv(ro),cv(rs),cv(ed),cv(l+ls*ro),cv(l+ls*rs),cv(rr),cv(l+ls*rr+tr/(1.-e*gr))};
+    for(int er=0;er<2;er++){dt_cpx a=cv(rd),b=cv(l+ls*rd+tr*t/(1.-e*g));dt_solt_correct(&p,1,er,&a,&b);near(a,g);near(b,er?t:t*(1.-e*gr)/(1.-e*g));}
+  }
+  puts("H4 SOLT: 1000 independent complex-double cases, leakage, mismatch, THRU unity and ER modes passed");
 }
